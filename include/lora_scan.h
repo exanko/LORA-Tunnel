@@ -39,6 +39,9 @@ constexpr MeshCoreProfile meshCoreProfiles[] = {
   {"US","US-SOCAL",927.875,62.5,7,5},
   {"EU_868","EU_868-NARROW",869.618,62.5,8,8},
   {"EU_868","EU_868-SF7",869.618,62.5,7,5},
+  // Czech Republic (Narrow), the community preset. Checked 2026-12-22:
+  // https://meshcore.cz/en:reference:meshos
+  {"EU_868","EU_868-CZECH",869.432,62.5,7,5},
   {"EU_868","EU_868-LEGACY",869.525,250,11,5},
   {"ANZ","ANZ-DEFAULT",915.800,250,10,5},
   {"ANZ","ANZ-NARROW",916.575,62.5,7,7},

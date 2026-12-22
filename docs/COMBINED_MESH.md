@@ -46,11 +46,14 @@ The following MeshCore selections are included. `AUTO` chooses the first listed 
 | US / Canada | `US-SOCAL` | 927.875 | 62.5 | 7 | 4/5 |
 | Europe 868 | `EU_868-NARROW` (`AUTO`) | 869.618 | 62.5 | 8 | 4/8 |
 | Europe 868 | `EU_868-SF7` | 869.618 | 62.5 | 7 | 4/5 |
+| Europe 868 / Czech Republic (Narrow) | `EU_868-CZECH` | 869.432 | 62.5 | 7 | 4/5 |
 | Europe 868 | `EU_868-LEGACY` | 869.525 | 250 | 11 | 4/5 |
 | Australia / NZ 915 | `ANZ-DEFAULT` (`AUTO`) | 915.800 | 250 | 10 | 4/5 |
 | Australia / NZ 915 | `ANZ-NARROW` | 916.575 | 62.5 | 7 | 4/7 |
 | Australia / NZ 915 | `ANZ-MID` | 915.075 | 125 | 9 | 4/5 |
 | Australia / NZ 915 | `ANZ-NZ_NARROW` | 917.375 | 62.5 | 7 | 4/5 |
+
+`EU_868-CZECH` is the official Czech Republic (Narrow) community preset, taken from [meshcore.cz](https://meshcore.cz/en:reference:meshos), checked 2026-12-22. `AUTO` for Europe 868 still selects `EU_868-NARROW`; choose the Czech preset explicitly.
 
 These are receive presets derived from the [MeshCore FAQ](https://github.com/meshcore-dev/MeshCore/blob/81dbae592ffad40b4212bc0b37e82b38da08f4bc/docs/faq.md) and [Kismet channel reference](https://www.kismetwireless.net/docs/readme/datasources/lora-lorapipe/#channel-reference). Selection is checked against the target's supported band. The Cardputer U214 target is limited to 868–923 MHz; it cannot select `US-SOCAL`. Importing a valid Heltec configuration that requests an incompatible Cardputer frequency disables LoRa and preserves the rest of the configuration. Changing regions resets the MeshCore selection to `AUTO`; regions without an included MeshCore preset revert to Meshtastic mode.
 

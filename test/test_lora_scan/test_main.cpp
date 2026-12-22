@@ -17,6 +17,10 @@ void test_presets_are_region_scoped_and_snapshot_is_complete() {
   TEST_ASSERT_NULL(meshCoreProfile("US","EU_868-NARROW"));
   TEST_ASSERT_NULL(meshCoreProfile("JP"));TEST_ASSERT_NULL(meshCoreProfile("UNSET"));
   TEST_ASSERT_NULL(meshCoreProfile(nullptr));TEST_ASSERT_NULL(meshCoreProfile("US",nullptr));
+  TEST_ASSERT_EQUAL_STRING("EU_868-NARROW",meshCoreProfile("EU_868")->name);
+  const auto* cz=meshCoreProfile("EU_868","EU_868-CZECH");
+  TEST_ASSERT_NOT_NULL(cz);TEST_ASSERT_TRUE(std::fabs(cz->frequency_mhz-869.432)<.000001);
+  TEST_ASSERT_TRUE(cz->bandwidth_khz==62.5);TEST_ASSERT_EQUAL_UINT8(7,cz->sf);TEST_ASSERT_EQUAL_UINT8(5,cz->cr);
   const auto* legacy=meshCoreProfile("EU_868","EU_868-LEGACY");
   TEST_ASSERT_NOT_NULL(legacy);TEST_ASSERT_EQUAL_UINT16(16,snapshot(*legacy).preamble_symbols);
   for(const auto& p:meshCoreProfiles) {
