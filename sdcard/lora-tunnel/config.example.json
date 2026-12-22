@@ -32,7 +32,8 @@
     "ble_window_ms": 2500
   },
   "ui": {
-    "buttons_enabled": true
+    "buttons_enabled": true,
+    "autostart_wardriving": false
   },
   "recon": {
     "buzzer": true,

@@ -74,6 +74,17 @@ void meshSettingsChecks(){
     expect(document["lora"]["meshtastic_keys"][0]["key_hex"]=="d4f1bb3a20290759f0bcffabcf4e6901"&&document["lora"]["meshcore_keys"][0]["name"]=="Fixture sixteen"&&document["lora"]["meshcore_keys"][1]["key_hex"]=="000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f","mesh saves preserve exact named key documents");
     expect(document["credentials"]["wifi_password"]=="fixture-password","mesh saves preserve unrelated credentials");
   };
+  expect(!config.autostart_wardriving,"autostart defaults off");
+  expect(saveAutostart(true)&&config.autostart_wardriving,"autostart saves");released();
+  expect(loadConfig()&&config.autostart_wardriving,"autostart survives restart");released();
+  host::failWritePath="config.tmp";
+  expect(!saveAutostart(false)&&config.autostart_wardriving,"failed autostart save keeps the live value");released();
+  host::failWritePath.clear();
+  host::fileHooks().afterFlush=[](const std::string& file){
+    if(file=="/lora-tunnel/config.tmp")host::files[file]=host::files[primary];
+  };
+  expect(!saveAutostart(false)&&config.autostart_wardriving,"stale readback rejects autostart save");released();
+  host::fileHooks().afterFlush=nullptr;
   assertPreserved();
   const auto before=host::files[primary];
   uint8_t live[sizeof(config)];std::memcpy(live,&config,sizeof(config));

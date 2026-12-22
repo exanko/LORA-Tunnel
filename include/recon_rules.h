@@ -10,7 +10,7 @@
 namespace tunnel {
 constexpr uint16_t kAllReconCategories=0x7ffe;
 struct ReconPreferences {
-  bool buttons_enabled=true,buzzer=true;
+  bool buttons_enabled=true,buzzer=true,autostart_wardriving=false;
   uint8_t display_min=1,alert_min=2;
   uint16_t categories=kAllReconCategories;
 };
@@ -53,6 +53,7 @@ inline ReconPreferences parseReconPreferences(JsonVariantConst root) {
   if(!root.is<JsonObjectConst>())return out;
   const auto ui=root["ui"];
   if(ui["buttons_enabled"].is<bool>())out.buttons_enabled=ui["buttons_enabled"].as<bool>();
+  if(ui["autostart_wardriving"].is<bool>())out.autostart_wardriving=ui["autostart_wardriving"].as<bool>();
   const auto recon=root["recon"];
   if(recon["buzzer"].is<bool>())out.buzzer=recon["buzzer"].as<bool>();
   tunnel::recon::Confidence confidence;

@@ -135,7 +135,7 @@ void back(const ui::Model& m) {
 unsigned menuCount(const ui::Model& m) {
   if(page==Page::Messages)return ui::messages::count(messageState,m)+(ui::messages::feed(messageState.screen)?3:0);
   if(page==Page::Home)return 4;
-  if(page==Page::Settings)return 8;
+  if(page==Page::Settings)return 9;
   if(page==Page::AlertSounds)return tunnel::alerts::galleryCount;
   if(page==Page::MeshSettings)return ui::mesh_settings::FieldCount;
   if(page==Page::Credentials)return sizeof(fields)/sizeof(fields[0]);
@@ -161,7 +161,8 @@ void select(const ui::Model& m) {
     else if(focus==4)emit(ui::Action::RetryStorage);
     else if(focus==5)show(Page::Power);
     else if(focus==6)show(Page::MeshSettings);
-    else show(Page::AlertSounds);
+    else if(focus==7)show(Page::AlertSounds);
+    else emit(ui::Action::SaveAutostart,m.autostart?0:1);
   } else if(page==Page::AlertSounds) {
     emit(ui::Action::PreviewTone,int(focus));
   } else if(page==Page::MeshSettings) {
@@ -354,8 +355,9 @@ void render(const ui::Model& m) {
   } else if(page==Page::Settings) {
     header("SETTINGS"); status(m);
     char alert[40];snprintf(alert,sizeof(alert),"Alert sound: %s",m.recon_alerts?"ON":"OFF");
-    const char* names[]={"LoRa region","Connection keys", "Automatic uploads",alert,"Retry SD card","Power / save + sleep","Mesh radio / decode settings","Alert sounds"};
-    drawMenu(names,8); footer("Up/Down choose  Enter open  Esc back",m);
+    char autostart[40];snprintf(autostart,sizeof(autostart),"Autostart wardriving: %s",m.autostart?"ON":"OFF");
+    const char* names[]={"LoRa region","Connection keys", "Automatic uploads",alert,"Retry SD card","Power / save + sleep","Mesh radio / decode settings","Alert sounds",autostart};
+    drawMenu(names,9); footer("Up/Down choose  Enter open  Esc back",m);
   } else if(page==Page::AlertSounds) {
     header("ALERT SOUNDS");label("Choose a sound to preview",4,26,CYAN,38);
     drawMenu(tunnel::alerts::galleryNames,tunnel::alerts::galleryCount);
@@ -552,7 +554,7 @@ void tick(const Model& model) {
   if(scratchMemory)return;
   if(!splashShown) {splash();batteryIndicator(estimatedBatteryPercent(model.battery));present();splashShown=true;splashAt=millis();return;}
   const uint32_t now=millis();if(now-splashAt<1000)return;
-  if(!onboarded) {onboarded=true;if(!model.region_selection_made)openRegions(model,true);}
+  if(!onboarded) {onboarded=true;if(!model.region_selection_made)openRegions(model,true);else if(model.autostart && model.running && !model.recon)show(Page::Drive);}
   static int paintedBattery=-2;
   const int battery=estimatedBatteryPercent(model.battery);
   if(battery!=paintedBattery){dirty=true;paintedBattery=battery;}

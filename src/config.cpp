@@ -184,6 +184,7 @@ void seedDocument(JsonDocument& document) {
   document["lora"]["meshcore_profile"]=config.meshcore_profile;
   document["lora"]["decode_public"]=config.decode_public;
   document["ui"]["buttons_enabled"]=config.buttons_enabled;
+  document["ui"]["autostart_wardriving"]=config.autostart_wardriving;
   document["recon"]["buzzer"]=config.buzzer;
   document["recon"]["display_min"]=reconConfidenceKey(static_cast<recon::Confidence>(config.recon_display_min));
   document["recon"]["alert_min"]=reconConfidenceKey(static_cast<recon::Confidence>(config.recon_alert_min));
@@ -223,6 +224,7 @@ bool commitPrepared(JsonDocument& document,bool mainValid,const char* key,const 
   messaging::Settings expectedMessages,readMessages;
   if(sourceOpenFailed || configAllocationFailed || document.overflowed() || !parseConfigRadio(document.as<JsonVariantConst>(),candidate)) return fail();
   const bool expectedPublicDecode=document["lora"]["decode_public"] | true;
+  const bool expectedAutostart=document["ui"]["autostart_wardriving"] | false;
   if(!messaging::parseSettings(document.as<JsonVariantConst>(),expectedMessages))return fail();
   const size_t expected=measureJson(document);
   if(expected>16384) return fail();
@@ -238,7 +240,8 @@ bool commitPrepared(JsonDocument& document,bool mainValid,const char* key,const 
   // A syntactically valid readback can still be stale. Never report success or
   // rotate the original unless the radio settings we read are those requested.
   if(!sameRadioSettings(candidate,radioSettings) ||
-     (document["lora"]["decode_public"] | true)!=expectedPublicDecode)return fail();
+     (document["lora"]["decode_public"] | true)!=expectedPublicDecode ||
+     (document["ui"]["autostart_wardriving"] | false)!=expectedAutostart)return fail();
   if(!messaging::parseSettings(document.as<JsonVariantConst>(),readMessages)||
       !messaging::sameSettings(expectedMessages,readMessages))return fail();
   if(key) {
@@ -321,6 +324,7 @@ bool loadConfig() {
     parseMeshCoreKeys(radio,config.meshcore_keys,config.meshcore_key_count);
     const auto preferences=parseReconPreferences(document.as<JsonVariantConst>());
     config.buttons_enabled=preferences.buttons_enabled;
+    config.autostart_wardriving=preferences.autostart_wardriving;
     config.buzzer=preferences.buzzer;
     config.recon_display_min=preferences.display_min;
     config.recon_alert_min=preferences.alert_min;
@@ -404,6 +408,18 @@ bool saveAutoUpload(int service,bool enabled) {
   if(!commitPrepared(document,mainValid,nullptr,nullptr,nullptr,names[service],enabled,operation.fileBuffer())) return false;
   bool* values[]={&config.auto_wigle,&config.auto_wardrift,&config.auto_wdgwars};
   *values[service]=enabled;
+  return true;
+}
+bool saveAutostart(bool enabled) {
+  configAllocationFailed=false; sourceOpenFailed=false;
+  ScopedConfigDocument operation;
+  auto& document=operation.document;
+  if(document.capacity()<documentCapacity) { configAllocationFailed=true; return false; }
+  const bool mainValid=prepareSave(document,operation.fileBuffer());
+  if(!setConfigDocumentAutostart(document.as<JsonVariant>(),enabled)) { document.clear(); return false; }
+  if(!commitPrepared(document,mainValid,nullptr,nullptr,nullptr,nullptr,false,operation.fileBuffer())) return false;
+  config.autostart_wardriving=enabled;
+  configLoadState=ConfigLoadState::Primary;
   return true;
 }
 bool saveLoRaMode(uint8_t mode) {

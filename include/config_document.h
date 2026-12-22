@@ -227,4 +227,12 @@ inline bool setConfigDocumentUpload(JsonVariant root,int service,bool enabled) {
   return uploads[names[service]].is<bool>() && uploads[names[service]].as<bool>()==enabled;
 }
 
+inline bool setConfigDocumentAutostart(JsonVariant root,bool enabled) {
+  if(!root.is<JsonObject>()) return false;
+  auto ui=root["ui"];
+  if(!ui.isNull() && !ui.is<JsonObject>()) return false;
+  ui["autostart_wardriving"]=enabled;
+  return ui["autostart_wardriving"].is<bool>() && ui["autostart_wardriving"].as<bool>()==enabled;
+}
+
 }  // namespace tunnel

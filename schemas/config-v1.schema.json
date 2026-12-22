@@ -77,7 +77,7 @@
     },
     "ui": {
       "type": "object", "additionalProperties": true,
-      "properties": {"buttons_enabled": {"type": "boolean", "default": true, "description": "Enable the physical-button shortcuts; Cardputer keyboard and Heltec touchscreen controls remain available."}}
+      "properties": {"buttons_enabled": {"type": "boolean", "default": true, "description": "Enable the physical-button shortcuts; Cardputer keyboard and Heltec touchscreen controls remain available."}, "autostart_wardriving": {"type": "boolean", "default": false, "description": "Start one Wardriver session after boot once SD, scanners and a region choice are ready. Skipped after a crash or watchdog reset. Never waits for a GNSS fix."}}
     },
     "uploads": {
       "type": "object", "additionalProperties": true,

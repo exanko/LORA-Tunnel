@@ -249,6 +249,11 @@ int main(int argc,char** argv) {
   show(Page::Uploads);focus=6;hw::display().commands.clear();dirty=true;ui::tick(model);
   expect(screenHas("Cancel upload")&&screenHas("3/3"),"Cancel remains reachable on third Uploads page");
   key(input::KeyCode::Select,model);expect(sent.back().action==ui::Action::CancelUpload,"third-page cancel action preserved");
+  show(Page::Settings);focus=8;model.autostart=false;capture(output,"settings-autostart",model);
+  expect(screenHas("Autostart wardriving: OFF"),"autostart row shows its state");key(input::KeyCode::Select,model);
+  expect(sent.back().action==ui::Action::SaveAutostart && sent.back().field==1,"autostart row requests ON");
+  model.autostart=true;key(input::KeyCode::Select,model);expect(sent.back().field==0,"autostart row requests OFF");
+  model.autostart=false;
   show(Page::Settings);focus=7;key(input::KeyCode::Select,model);
   bool gaugeAtRight=false;
   for(const auto& c:hw::display().commands)if(c.text=="~81%" && c.x>=WIDTH-40 && c.y<20)gaugeAtRight=true;

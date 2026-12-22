@@ -38,6 +38,13 @@ The physical keyboard replaces the Heltec touchscreen:
 | Power | Defaults to Cancel; select Power Off to save and sleep; G0 wakes (physical acceptance pending) |
 
 Settings includes region, credentials, uploads, alert sound, retry SD and power.
+
+**Autostart wardriving** (last Settings row, OFF by default) starts one Wardriver
+session after each boot, including a start from Launcher. It needs a working SD
+card and a completed region choice, and does not wait for a GPS fix, so the first
+observations can lack coordinates. It is skipped after a crash or watchdog reset.
+Stop capture before changing it. Automatic uploads run only while capture is stopped.
+
 For service configuration and the idle-only upload rules see [Uploads](UPLOADS.md).
 No touchscreen is required.
 

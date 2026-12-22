@@ -58,7 +58,8 @@ void endCapture(){capturing=false;++producerStops;}
 void scannersStop(){++scannerStops;}
 void drain(unsigned=48){++drains;}
 bool scannersCaptureReady(){return true;}
-bool gnssControlPending(){return false;}
+extern bool gnssBusy;
+bool gnssControlPending(){return gnssBusy;}
 uint32_t esp_random(){return 42;}
 bool logSessionMarker(Kind kind,CaptureMode,uint32_t){if(kind==Kind::Start){++startMarkers;if(failStorageAtStart)storageOk=false;}else ++stopMarkers;return markerOk;}
 void startCapture(uint32_t id,CaptureMode mode){sessionId=id;captureMode=mode;capturing=true;}
@@ -70,6 +71,10 @@ bool saveMessagingSetting(int,const char*){return saveOk;}
 bool saveAutoUpload(int,bool){return saveOk;}
 int savedMode=-1;
 std::string savedPreset;
+int savedAutostart=-1;
+bool saveAutostart(bool enabled){savedAutostart=enabled;return saveOk;}
+bool autostartPending=false,regionChosen=true,gnssBusy=false;
+bool regionSelectionMade(){return regionChosen;}
 bool saveLoRaMode(uint8_t mode){savedMode=mode;return saveOk;}
 bool saveMeshtasticPreset(const char* preset){savedPreset=preset;return saveOk;}
 bool saveMeshtasticSlot(uint16_t){return saveOk;}
@@ -200,5 +205,22 @@ int main(){
   execute(ui::Action::StartMessages,1);serviceCaptureStorage();
   expect(messageOwner==MessageOwner::Active&&messaging::live.active&&!captureStorageFailed&&producerStops==stopped,"receive-only Messages is unaffected by unavailable SD when capture is stopped");
   expect(mountCalls==0,"failure handling never remounts or loops storage retries");
+
+  storageOk=true;execute(ui::Action::StopMessages);model.notice[0]=0;
+  execute(ui::Action::SaveAutostart,1);expect(savedAutostart==1&&notice("Autostart ON from next start")&&!capturing,"autostart toggle saves without starting capture");
+  storageOk=false;execute(ui::Action::SaveAutostart,0);expect(savedAutostart==1&&notice("No SD: autostart setting not saved"),"autostart needs SD to save");storageOk=true;
+  const auto idleStarts=startMarkers;serviceAutostart();expect(!capturing&&startMarkers==idleStarts,"disabled autostart never starts capture");
+  autostartPending=true;gnssBusy=true;serviceAutostart();expect(!capturing&&autostartPending,"autostart waits for transient GNSS control");
+  gnssBusy=false;serviceAutostart();expect(capturing&&!autostartPending&&startMarkers==idleStarts+1,"autostart starts exactly one capture");
+  serviceAutostart();expect(capturing&&!stopping,"consumed autostart never toggles capture off");
+  autostartPending=true;serviceAutostart();expect(capturing&&!stopping&&!autostartPending,"autostart cannot stop a user-started capture");
+  execute(ui::Action::SaveAutostart,0);expect(savedAutostart==1&&notice("Stop capture/Messages before changing"),"running capture blocks autostart change");
+  requestSession();completeStopForTest();serviceAutostart();expect(!capturing,"user stop is not undone by autostart");
+  for(unsigned blocked=0;blocked<4;++blocked){
+    storageOk=blocked!=0;regionChosen=blocked!=1;ready=blocked!=2;model.recon=blocked==3;autostartPending=true;
+    strlcpy(model.notice,"Startup diagnostic",64);serviceAutostart();
+    expect(!capturing&&!autostartPending&&notice("Startup diagnostic"),"blocked autostart gives up and keeps the startup diagnostic");
+  }
+  storageOk=regionChosen=ready=true;model.recon=false;
   std::cout<<"Main action host: "<<checks<<" checks passed; real action queue, messaging feedback and storage-failure capture stop verified.\n";
 }

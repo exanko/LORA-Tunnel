@@ -13,6 +13,9 @@ static ReconPreferences settings(const char* text){
   document.clear();deserializeJson(document,text);return parseReconPreferences(document.as<JsonVariantConst>());
 }
 void test_defaults_and_strict_optional_settings(){
+  TEST_ASSERT_FALSE(settings("{}").autostart_wardriving);
+  TEST_ASSERT_TRUE(settings(R"({"ui":{"autostart_wardriving":true}})").autostart_wardriving);
+  TEST_ASSERT_FALSE(settings(R"({"ui":{"autostart_wardriving":"true"}})").autostart_wardriving);
   auto p=settings("{}");TEST_ASSERT_TRUE(p.buttons_enabled);TEST_ASSERT_TRUE(p.buzzer);
   TEST_ASSERT_EQUAL_UINT8(1,p.display_min);TEST_ASSERT_EQUAL_UINT8(2,p.alert_min);TEST_ASSERT_EQUAL_HEX16(0x7ffe,p.categories);
   p=settings(R"({"ui":{"buttons_enabled":false},"recon":{"buzzer":false,"display_min":"medium","alert_min":"high","categories":["axon","drone"]}})");

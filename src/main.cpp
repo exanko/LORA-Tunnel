@@ -34,6 +34,7 @@ void IRAM_ATTR allocationFailed(size_t,uint32_t,const char*) {
 bool ready=false,stopping=false,hardwareReady=false;
 bool captureStorageFailed=false;
 bool startAfterUpload=false;
+bool autostartPending=false; // One attempt per boot, armed only by setup().
 enum class MessageOwner { Off, Pausing, Active, Restoring, Fault };
 MessageOwner messageOwner=MessageOwner::Off;
 mesh::Protocol requestedMessageProtocol=mesh::Protocol::Meshtastic;
@@ -359,6 +360,18 @@ void requestSession() {
   serviceAlerts();
   scannersStart(); model.notice[0]=0;
 }
+void serviceAutostart() {
+  if(!autostartPending)return;
+  // Any earlier user choice wins. requestSession() toggles, so it must never
+  // run here while a capture is already active.
+  if(capturing.load() || stopping || startAfterUpload || model.recon || shutdownPending || quietActive ||
+     messageOwner!=MessageOwner::Off) {autostartPending=false;return;}
+  // Leave the startup diagnostic visible instead of replacing it.
+  if(!ready || !storageReady() || !regionSelectionMade()) {autostartPending=false;return;}
+  if(gnssControlPending() || !loggerIdle())return; // Transient at boot; retry next loop.
+  autostartPending=false;
+  requestSession();
+}
 void serviceCaptureStorage() {
   if(storageReady()||(!capturing.load()&&!stopping))return;
   const bool firstFailure=!captureStorageFailed;
@@ -474,6 +487,17 @@ void performActions() {
       config.buzzer=action.field==1;
       if(!config.buzzer)alertPlayer.setEnabled(false);
       break;
+    case ui::Action::SaveAutostart:
+      if(messageOwner!=MessageOwner::Off || capturing || stopping || !loggerIdle() || uploaderBusy()) strlcpy(model.notice,"Stop capture/Messages before changing",sizeof(model.notice));
+      else if(!storageReady()) strlcpy(model.notice,"No SD: autostart setting not saved",sizeof(model.notice));
+      else {
+        const bool enabled=action.field==1;
+        xSemaphoreTake(busMutex,portMAX_DELAY);
+        const bool ok=saveAutostart(enabled);
+        xSemaphoreGive(busMutex);
+        strlcpy(model.notice,!ok?"Autostart setting save failed":enabled?"Autostart ON from next start":"Autostart OFF",sizeof(model.notice));
+      }
+      break;
     case ui::Action::SaveLoRaMode:
     case ui::Action::SaveMeshtasticPreset:
     case ui::Action::SaveMeshtasticSlot:
@@ -560,6 +584,7 @@ void refreshModel() {
   model.drops=counters.ingress_drops+counters.log_drops;
   model.errors=counters.storage_errors+counters.radio_errors+counters.malformed;
   model.nmea_chars=gnssCharacters();
+  model.autostart=config.autostart_wardriving;
   model.buttons_enabled=config.buttons_enabled; model.recon_alerts=config.buzzer;
   model.auto_wigle=config.auto_wigle; model.auto_wardrift=config.auto_wardrift; model.auto_wdgwars=config.auto_wdgwars;
   model.upload_busy=uploaderBusy(); uploaderStatus(model.upload_status,sizeof(model.upload_status));
@@ -861,6 +886,13 @@ void setup() {
   else if(rulesLoadFailed) strlcpy(model.notice,"Custom rules failed; check SD file",sizeof(model.notice));
   if(!regionHardwareCompatible()) strlcpy(model.notice,"Region outside cap band; LoRa off",sizeof(model.notice));
   else if(config.lora_enabled && !hw::loraFrontendPresent()) strlcpy(model.notice,"U214 cap RF switch unavailable",sizeof(model.notice));
+  if(config.autostart_wardriving) {
+    // Do not re-enter a capture that may have just crashed the device.
+    const auto reason=esp_reset_reason();
+    if(reason==ESP_RST_PANIC || reason==ESP_RST_INT_WDT || reason==ESP_RST_TASK_WDT || reason==ESP_RST_WDT)
+      strlcpy(model.notice,"Autostart skipped after a crash",sizeof(model.notice));
+    else autostartPending=true;
+  }
   Serial.printf("LORA Tunnel %s | flash %u | PSRAM %u | touch %s | SD %s\n",TUNNEL_VERSION,ESP.getFlashChipSize(),ESP.getPsramSize(),hw::touchPresent()?"OK":"missing",storageReady()?"OK":"missing");
   Serial.printf("Init display=%d writer=%d scanner=%d ready=%d free_heap=%u\n",displayOK,writerOK,scannerOK,ready,ESP.getFreeHeap());
   serialStatus();
@@ -870,7 +902,7 @@ void loop() {
   if(!hardwareReady) { serialCommands(); delay(10); return; }
   if(quietActive) { gnssTick(); serialCommands(); delay(5); return; }
   serviceAlerts();
-  gnssTick(); serviceCaptureStorage(); scannersTick(); drain(8); performActions(); serialCommands();serviceMessageOwner();
+  gnssTick(); serviceAutostart(); serviceCaptureStorage(); scannersTick(); drain(8); performActions(); serialCommands();serviceMessageOwner();
   serviceCaptureStorage();
   if(shutdownAfterMessages&&messageOwner==MessageOwner::Off){shutdownAfterMessages=false;callback(ui::Action::Shutdown,0,"");}
   serviceAlerts();

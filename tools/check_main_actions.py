@@ -29,7 +29,7 @@ def check():
     declarations += block(main, "struct Action {") + ";\n"
     declarations += block(main, "struct ChatActionDiagnostics") + " chatActions;\n"
     callbacks = "\n".join(block(main, marker) for marker in (
-        "void callback(ui::Action", "void requestSession()", "void serviceCaptureStorage()", "void performActions()"))
+        "void callback(ui::Action", "void requestSession()", "void serviceAutostart()", "void serviceCaptureStorage()", "void performActions()"))
     # Exercise the actual loop's Stop-marker retry/completion block as well.
     callbacks += "\nvoid completeStopForTest(){\n" + block(main[main.index("void loop() {"):], "if(stopping)") + "\n}\n"
     fixture = (ROOT / "tests/main_action_host/main.cpp.in").read_text(encoding="utf-8")
