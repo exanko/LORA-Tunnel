@@ -72,6 +72,7 @@ void fault(LoggerFailureReason reason) {
   bufferedRecords=0;
   mounted=false;
   if (sessionFile) sessionFile.close();
+  diagnostics::closeLocked();
   used=0;
 }
 void flush() {
@@ -94,6 +95,8 @@ void flush() {
   used=0; bufferedRecords=0;
   const uint32_t elapsed=millis()-started;
   if(elapsed>counters.flush_max_ms) counters.flush_max_ms=elapsed;
+  auto& stats=diagnostics::stats();
+  ++stats.flushes;stats.flush_ms.fetch_add(elapsed);diagnostics::peak(stats.flush_max_ms,elapsed);
 }
 void closeSession() {
   // close() also checks its final flush/sync and fclose return. A preceding
@@ -112,11 +115,14 @@ void beginSession(const Observation& event) {
     if(!sessionFile.open(path,storage::OpenMode::Exclusive)) fault(LoggerFailureReason::SessionOpen);
   }
   xSemaphoreGive(busMutex);
+  if(sessionFile) diagnostics::open(event.session);
 }
 void endSession() {
   flush();
+  diagnostics::sample();
   xSemaphoreTake(busMutex,portMAX_DELAY);
   closeSession();
+  diagnostics::closeLocked();
   xSemaphoreGive(busMutex);
   openSession=false;
 }
@@ -312,6 +318,7 @@ void serialize(const Observation& event) {
   if (n!=length) { ++counters.log_drops; return; }
   used+=n; buffer[used++]='\n';
   ++bufferedRecords;
+  if(unsigned(event.kind)<3) ++diagnostics::stats().written[unsigned(event.kind)];
   ++counters.written; // Serialized/enqueued to write buffer, not a durability claim.
 }
 bool writerQuiescent() {
@@ -339,7 +346,7 @@ void task(void*) {
       busy=true;
       if(event.kind==Kind::Start) beginSession(event);
       if (event.session==fileSession && sessionFile) serialize(event);
-      else ++counters.log_drops;
+      else { ++counters.log_drops; diagnostics::dropped(unsigned(event.kind)); }
       if(event.kind==Kind::Stop) endSession();
       busy=false;
     }
@@ -347,6 +354,7 @@ void task(void*) {
       flush();
       lastFlush=millis();
     }
+    diagnostics::service();
   }
 }
 }
@@ -399,10 +407,18 @@ bool logObservation(const Observation& event) {
 #endif
   if (!queue || xQueueSend(queue,&event,0)!=pdTRUE) {
     // Control commands are retried; count only an observation actually dropped.
-    if(event.kind!=Kind::Start && event.kind!=Kind::Stop) ++counters.log_drops;
+    if(event.kind!=Kind::Start && event.kind!=Kind::Stop) { ++counters.log_drops; diagnostics::dropped(unsigned(event.kind)); }
     return false;
   }
+  diagnostics::peak(diagnostics::stats().writer_peak,uint32_t(uxQueueMessagesWaiting(queue)));
   return true;
+}
+bool loggerHasRoom() {
+#if defined(LORA_TUNNEL_CARDPUTER_ADV)
+  // Maintenance refuses records; let stale ones be rejected instead of waiting.
+  if(maintenanceState.load()!=0) return true;
+#endif
+  return !queue || uxQueueSpacesAvailable(queue)>0;
 }
 bool loggerIdle() {
 #if defined(LORA_TUNNEL_CARDPUTER_ADV)

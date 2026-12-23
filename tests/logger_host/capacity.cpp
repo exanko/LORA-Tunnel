@@ -19,6 +19,7 @@ struct ConfigForTest {float frequency=906.875,bandwidth=250;unsigned sf=11,cr=5,
 StaticJsonDocument<sizeof(void*)==4?4096:8192> record;
 char buffer[8192];size_t used=0;unsigned sequence=0,bufferedRecords=0;bool sessionFile=true;
 void flush(){used=0;}
+namespace diagnostics { void service(){} }
 // LOGGER_IMPLEMENTATION
 }
 size_t slots(JsonVariantConst value){size_t total=0;if(value.is<JsonObjectConst>())for(JsonPairConst pair:value.as<JsonObjectConst>())total+=1+slots(pair.value());else if(value.is<JsonArrayConst>())for(JsonVariantConst child:value.as<JsonArrayConst>())total+=1+slots(child);return total;}

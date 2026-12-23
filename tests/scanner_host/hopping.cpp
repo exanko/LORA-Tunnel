@@ -16,7 +16,7 @@ constexpr unsigned RADIOLIB_SX126X_RX_TIMEOUT_INF=0xffffff;
 constexpr unsigned RADIOLIB_IRQ_PREAMBLE_DETECTED=2;
 constexpr unsigned RADIOLIB_IRQ_RX_DEFAULT_FLAGS=2|16|32|64|512;
 constexpr unsigned RADIOLIB_IRQ_RX_DEFAULT_MASK=2;
-constexpr int RADIOLIB_ERR_NONE=0,pdTRUE=1;
+constexpr int RADIOLIB_ERR_NONE=0,pdTRUE=1,RADIOLIB_ERR_CRC_MISMATCH=-7;
 using TickType_t=unsigned;
 #define pdMS_TO_TICKS(x) (x)
 unsigned nowMs=0;

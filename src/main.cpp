@@ -308,7 +308,9 @@ void consume(Observation& event) {
 }
 void drain(unsigned limit=48) {
   Observation event;
-  while(limit-- && xQueueReceive(captureQueue,static_cast<CaptureObservation*>(&event),0)==pdTRUE) {
+  if(captureQueue) diagnostics::peak(diagnostics::stats().ingress_peak,uint32_t(uxQueueMessagesWaiting(captureQueue)));
+  // A busy SD card leaves records in the ingress queue instead of dropping them.
+  while(limit-- && loggerHasRoom() && xQueueReceive(captureQueue,static_cast<CaptureObservation*>(&event),0)==pdTRUE) {
     // The ingress copy intentionally excludes classification. A reused record
     // must never carry a previous Recon result into Wardriver or truncated BLE.
     new (&event.detection) recon::Result{};
@@ -920,6 +922,10 @@ void setup() {
 void loop() {
   if(!hardwareReady) { serialCommands(); delay(10); return; }
   if(quietActive) { gnssTick(); serialCommands(); delay(5); return; }
+  static uint32_t loopAt=0;
+  const uint32_t loopNow=millis();
+  if(loopAt && capturing.load()) diagnostics::peak(diagnostics::stats().loop_max_ms,loopNow-loopAt);
+  loopAt=loopNow;
   serviceAlerts();
   gnssTick(); serviceClock(); serviceAutostart(); serviceCaptureStorage(); scannersTick(); drain(8); performActions(); serialCommands();serviceMessageOwner();
   serviceCaptureStorage();
@@ -939,7 +945,8 @@ void loop() {
       drain();
       const CaptureMode mode=captureMode.load();
       const uint32_t id=sessionId.load();
-      endQueued=logSessionMarker(Kind::Stop,mode,id);
+      // Records still waiting for the writer belong before the marker.
+      endQueued=uxQueueMessagesWaiting(captureQueue)==0 && logSessionMarker(Kind::Stop,mode,id);
     }
     if(endQueued && loggerIdle()) {
       stopping=false; endQueued=false;

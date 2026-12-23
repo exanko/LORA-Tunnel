@@ -27,6 +27,9 @@ int xQueueReceive(QueueHandle_t handle,void* event,int){
   auto& q=*static_cast<BoundedQueue*>(handle);if(!q.count)return 0;
   std::memcpy(event,q.storage.data()+q.head*sizeof(CaptureObservation),sizeof(CaptureObservation));q.head=(q.head+1)%capacity;--q.count;return pdTRUE;
 }
+bool writerRoom=true;
+bool loggerHasRoom(){return writerRoom;}
+unsigned uxQueueMessagesWaiting(QueueHandle_t handle){return static_cast<BoundedQueue*>(handle)->count;}
 void consume(Observation& event){
   expect(event.session==consumed+1,"ordered session/sequence survives queue copy");
   expect(event.length==RAW_MAX && event.original_length==RAW_MAX,"full raw bounds survive");
@@ -82,9 +85,27 @@ int main(){
  for(unsigned i=1;i<=12;++i)enqueue(i);
  CaptureObservation overflow{};expect(xQueueSend(captureQueue,&overflow,0)==0 && queue.count==12,"full queue refuses extra records without overwrite");
  drain(5);expect(consumed==5 && queue.count==7,"actual drain respects its bounded work budget");
+ writerRoom=false;drain();expect(consumed==5 && queue.count==7,"a full writer queue leaves records waiting instead of dropping them");writerRoom=true;
  for(unsigned i=13;i<=17;++i)enqueue(i);
  drain();expect(consumed==17 && queue.count==0,"wrapped queue drains in order");
  drain();expect(consumed==17,"empty queue does not consume stale data");
  expect(queue.before==0x7a129c45 && queue.after==0x235db897,"queue sentinels remain intact");
+ {
+  auto& s=diagnostics::stats();char line[384];diagnostics::Context c;c.mono_ms=~0ULL;c.utc="2026-12-23T14:45:29Z";c.fix=true;
+  c.satellites=c.errors=c.heap_free=c.heap_min=c.heap_block=~0U;
+  diagnostics::row(line,sizeof(line),c);
+  s.written[1]=7;diagnostics::dropped(2);diagnostics::dropped(9);diagnostics::noise(-101);diagnostics::noise(-88);diagnostics::noise(0);
+  diagnostics::loraFailure(-7,true);diagnostics::loraFailure(-5,false);s.radio_ok=true;
+  c=diagnostics::Context{};c.mono_ms=1000;c.utc="2026-12-23T14:45:29Z";c.fix=true;c.satellites=9;
+  expect(diagnostics::row(line,sizeof(line),c)>0 && !std::strcmp(line,"1000,2026-12-23T14:45:29Z,0,7,0,0,0,1,0,0,0,0,0,0,0,1,1,-5,-101,-88,1,1,9,0,0,0,0\n"),"diagnostic row reports the interval");
+  unsigned commas=0,columns=0;for(const char* p=line;*p;++p)commas+=*p==',';for(const char* p=diagnostics::COLUMNS;*p;++p)columns+=*p==',';
+  expect(commas==columns,"every value has a column");
+  diagnostics::row(line,sizeof(line),c);expect(std::strstr(line,"Z,0,0,0,0,0,0,")&&std::strstr(line,",0,0,0,1,1,9,"),"a row consumes its interval but keeps the radio state");
+  for(auto& v:s.written)v=~0U;for(auto& v:s.dropped)v=~0U;
+  for(auto* v:{&s.ingress_peak,&s.writer_peak,&s.loop_max_ms,&s.flushes,&s.flush_ms,&s.flush_max_ms,&s.lora_ok,&s.lora_crc,&s.lora_failed})*v=~0U;
+  s.lora_error=s.rssi_min=s.rssi_max=INT32_MIN;c.mono_ms=~0ULL;c.satellites=c.errors=c.heap_free=c.heap_min=c.heap_block=~0U;
+  expect(diagnostics::row(line,sizeof(line),c)>0,"the longest possible row fits the writer buffer");
+  expect(diagnostics::row(line,20,c)==0,"a row that does not fit is never written in part");
+ }
  std::printf("%u capture queue checks passed; ingress=%zu writer=%zu saving=4480 bytes; 12 ingress slots preserved\n",checks,sizeof(CaptureObservation),sizeof(Observation));
 }

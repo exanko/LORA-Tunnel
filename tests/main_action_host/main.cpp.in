@@ -105,6 +105,8 @@ void radioFailure(const char* text){live.tx_enabled=false;strlcpy(live.status,te
 void startMessages(int protocol,const char*){messageOwner=MessageOwner::Active;messaging::live.active=true;messaging::live.identity_ready=true;messaging::live.protocol=mesh::Protocol(protocol);strlcpy(messaging::live.status,"Listening; TX is off",64);}
 bool stopMessages(){if(!radioStopOk){strlcpy(model.notice,"Radio stop failed; retry leaving",64);return false;}messageOwner=MessageOwner::Off;messaging::live={};return true;}
 
+int captureQueue=0;unsigned captureWaiting=0;
+unsigned uxQueueMessagesWaiting(int){return captureWaiting;}
 // @MAIN_ACTIONS@
 
 unsigned checks=0;
@@ -222,5 +224,9 @@ int main(){
     expect(!capturing&&!autostartPending&&notice("Startup diagnostic"),"blocked autostart gives up and keeps the startup diagnostic");
   }
   storageOk=regionChosen=ready=true;model.recon=false;
+  requestSession();expect(capturing,"capture runs before the delayed stop check");
+  const auto marked=stopMarkers;captureWaiting=3;requestSession();completeStopForTest();
+  expect(stopping&&stopMarkers==marked,"stop marker waits for records still queued for the writer");
+  captureWaiting=0;completeStopForTest();expect(!stopping&&stopMarkers==marked+1,"stop completes once the queue is empty");
   std::cout<<"Main action host: "<<checks<<" checks passed; real action queue, messaging feedback and storage-failure capture stop verified.\n";
 }

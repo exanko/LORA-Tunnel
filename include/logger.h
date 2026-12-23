@@ -22,6 +22,9 @@ uint32_t loggerStackMargin();
 bool loggerBegin();
 bool logObservation(const Observation& observation);
 bool loggerIdle();
+// False while the writer queue is full. Producers that can wait should wait
+// instead of handing over a record that would be dropped.
+bool loggerHasRoom();
 // Cardputer upload maintenance reuses the existing writer stack. The request
 // must be made while capture and the writer are idle. One pending callback is
 // allowed; it runs on writer core 0 without busMutex, outside all file work.

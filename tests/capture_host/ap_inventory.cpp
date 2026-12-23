@@ -7,7 +7,8 @@
 #include "app_types.h"
 #include "text_sanitize.h"
 using namespace tunnel;
-namespace tunnel { Counters counters; }
+namespace tunnel { Counters counters; QueueHandle_t captureQueue=nullptr; }
+namespace board { constexpr unsigned CAPTURE_RECORDS=12; }
 namespace {
 enum wifi_auth_mode_t { WIFI_AUTH_OPEN,WIFI_AUTH_WEP,WIFI_AUTH_WPA_PSK,WIFI_AUTH_WPA2_PSK,WIFI_AUTH_WPA_WPA2_PSK,WIFI_AUTH_WPA2_ENTERPRISE,WIFI_AUTH_WPA3_PSK,WIFI_AUTH_WPA2_WPA3_PSK,WIFI_AUTH_WAPI_PSK,WIFI_AUTH_OWE };
 struct wifi_ap_record_t {uint8_t bssid[6]{},ssid[33]{};uint8_t primary=0;int8_t rssi=0;wifi_auth_mode_t authmode=WIFI_AUTH_OPEN;uint8_t unused[44]{};};
@@ -23,6 +24,8 @@ int esp_wifi_scan_get_ap_record(wifi_ap_record_t* out){if(popped==count || (fail
 void esp_wifi_clear_ap_list(){++clears;}
 void startBle(){++bleStarts;}
 void hostSubmit(CaptureObservation& event){if(submitted>=64)std::abort();delivered[submitted++]=event;}
+unsigned ingressSpace=12;
+unsigned uxQueueSpacesAvailable(QueueHandle_t){return ingressSpace;}
 #include "ap_actual.inc"
 void reset(unsigned n){count=n;popped=clears=submitted=bleStarts=failPop=0;failCount=false;counters.ingress_drops=0;counters.radio_errors=0;counters.scan_cycles=0;wifiResultCount=wifiResultNext=0;
  for(unsigned i=0;i<n;++i){auto& ap=source[i];ap=wifi_ap_record_t{};for(unsigned j=0;j<6;++j)ap.bssid[j]=static_cast<uint8_t>(i+j);for(unsigned j=0;j<32;++j)ap.ssid[j]=static_cast<uint8_t>('A'+(i+j)%26);ap.ssid[32]=0;ap.primary=static_cast<uint8_t>(1+i%11);ap.rssi=static_cast<int8_t>(-20-i);ap.authmode=static_cast<wifi_auth_mode_t>(i%10);std::memset(ap.unused,0xa5,sizeof(ap.unused));}}
@@ -36,6 +39,8 @@ int main(){
  for(unsigned batch=0;batch<16;++batch){serviceWifiResults();expect(submitted==4*(batch+1),"actual delivery remains four records per loop");}
  expect(bleStarts==1 && counters.scan_cycles==1,"BLE starts once after all64 APs delivered");
  for(unsigned i=0;i<64;++i){const auto& event=delivered[i];const size_t n=i==1?5:32;expect(event.ssid_length==n && event.length==n && std::memcmp(event.raw,source[i].ssid,n)==0 && std::memcmp(event.ssid_raw,source[i].ssid,n)==0,"32-byte/un-terminated and embedded-NUL SSID behavior unchanged");expect(event.channel==source[i].primary && event.rssi==source[i].rssi && std::strcmp(event.security,auth(source[i].authmode))==0,"delivered metadata equivalent to full SDK records");}
+ reset(64);collectWifi();ingressSpace=4;serviceWifiResults();expect(submitted==0 && bleStarts==0 && wifiResultNext==0,"a full ingress queue delays scan results without losing them");
+ ingressSpace=12;for(unsigned batch=0;batch<16;++batch)serviceWifiResults();expect(submitted==64 && bleStarts==1 && counters.ingress_drops==0,"all delayed scan results arrive");
  reset(64);failPop=17;collectWifi();expect(wifiResultCount==0 && popped==16 && clears==1 && counters.radio_errors==1,"partial API failure exposes no partial inventory and clears remainder");
  reset(64);failCount=true;collectWifi();expect(wifiResultCount==0 && popped==0 && clears==1 && counters.radio_errors==1,"count failure clears SDK list and reports error");
  reset(0);collectWifi();expect(wifiResultCount==0 && popped==0 && clears==1,"empty scan clears SDK list");

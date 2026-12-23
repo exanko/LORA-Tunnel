@@ -29,7 +29,9 @@ std::string failWritePath;bool connected=true;unsigned associations=0;uint32_t e
 std::vector<HttpScript> scripts;std::vector<HttpCall> calls;void(*afterWrite)()=nullptr;
 }
 #include "checked_backend.h"
+#include "run_diagnostics.h"
 namespace writerHost {
+namespace diagnostics=tunnel::diagnostics;
 int queue=1;unsigned queued=0;
 TaskHandle_t writerTask=reinterpret_cast<void*>(2);
 std::atomic<bool> openSession{false},busy{false},capturing{false};

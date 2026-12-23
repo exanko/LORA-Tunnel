@@ -489,7 +489,7 @@ void collectWifi() {
   wifiResultCount=wifiResultNext=0;
   uint16_t count=0;
   if(esp_wifi_scan_get_ap_num(&count)!=ESP_OK) { esp_wifi_clear_ap_list(); ++counters.radio_errors; return; }
-  if(count>64) counters.ingress_drops.fetch_add(count-64);
+  if(count>64) { counters.ingress_drops.fetch_add(count-64); diagnostics::dropped(unsigned(Kind::Wifi),count-64); }
   uint16_t available=std::min(count,uint16_t(64));
   if(available==0) { esp_wifi_clear_ap_list(); return; }
   // The single-record API releases each SDK list node as it is copied. Clear
@@ -509,8 +509,10 @@ void collectWifi() {
 void serviceWifiResults() {
   // Avoid overflowing a compact no-PSRAM ingress queue with all64 SDK AP
   // results in one burst. Four deliveries leave time for RX, UI and draining.
+  // The scan list keeps its results, so wait while SD writes hold the queues.
+  // Leave a third of the ingress queue to LoRa packets.
   unsigned budget=4;
-  while(wifiResultNext<wifiResultCount && budget--) {
+  while(wifiResultNext<wifiResultCount && budget-- && uxQueueSpacesAvailable(captureQueue)>board::CAPTURE_RECORDS/3) {
     const uint16_t i=wifiResultNext++;
     CaptureObservation event;
     const auto& ap=aps[i]; event.kind=Kind::Wifi;
@@ -539,6 +541,7 @@ void readLoRaPacketLocked(bool rearm) {
   bool received=false;
   const size_t length=radio.getPacketLength();
   if(length==0 || length>LORA_CAPTURE_MAX) {
+    diagnostics::loraFailure(0,false);
     ++counters.malformed;
   } else {
     event.length=static_cast<uint16_t>(length);
@@ -549,7 +552,9 @@ void readLoRaPacketLocked(bool rearm) {
       event.rssi=radio.getRSSI();
       event.snr=radio.getSNR();
       received=true;
+      ++diagnostics::stats().lora_ok;
     } else {
+      diagnostics::loraFailure(status,status==RADIOLIB_ERR_CRC_MISMATCH);
       ++counters.radio_errors;
     }
   }
@@ -571,6 +576,15 @@ void serviceLoRa() {
   RadioBusLock lock(0);
   if(!lock.held || !radioIRQ.exchange(false)) return;
   readLoRaPacketLocked(true);
+}
+void sampleRadioNoise() {
+  static uint32_t sampledAt=0;
+  diagnostics::stats().radio_ok=radioOK && radioListening;
+  if(!radioOK || !radioListening || radioPending!=RadioTransition::None || radioIRQ.load() || millis()-sampledAt<1000) return;
+  RadioBusLock lock(0);
+  if(!lock.held) return;
+  sampledAt=millis();
+  diagnostics::noise(int(radio.getRSSI(false))); // Read-only; reception continues.
 }
 void serviceRadioHop() {
   if(!radioOK || !radioStatus.combined || !radioListening ||
@@ -743,7 +757,7 @@ void submit(CaptureObservation& event) {
      event.session!=sessionId.load(std::memory_order_relaxed) ||
      event.mode!=captureMode.load(std::memory_order_relaxed) ||
      xQueueSend(captureQueue,&event,0)!=pdTRUE) {
-    ++counters.ingress_drops;
+    ++counters.ingress_drops; diagnostics::dropped(unsigned(event.kind));
   }
   portEXIT_CRITICAL(&captureMux);
 }
@@ -1047,7 +1061,7 @@ void scannersTick() {
   serviceRadioTransition();
   if(quietLatched.load(std::memory_order_relaxed) || !capturing.load()) return;
   if(captureMode.load(std::memory_order_relaxed)==CaptureMode::Wardriver) {
-    serviceLoRa();serviceRadioHop();
+    serviceLoRa();serviceRadioHop();sampleRadioNoise();
   }
   if(phase==Phase::Wifi && wifiDone.exchange(false)) {
     collectWifi(); phase=Phase::WifiResults;

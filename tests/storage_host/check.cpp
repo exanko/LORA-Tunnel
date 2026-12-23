@@ -122,6 +122,15 @@ void xSemaphoreGive(int){check(fake::busHeld,"unlock without lock");fake::busHel
 void vTaskDelay(int){check(!fake::busHeld,"yield while holding SPI lock");++yieldCalls;}
 std::atomic<bool> mounted{true},openSession{false};storage::CheckedFile sessionFile;
 uint32_t sequence=0,fileSession=0,bufferedRecords=0;char buffer[8192];size_t used=0;
+namespace diagnostics {
+struct { std::atomic<uint32_t> flushes{0},flush_ms{0},flush_max_ms{0}; } values;
+unsigned diagOpens=0;
+decltype(values)& stats(){return values;}
+template<class T> void peak(std::atomic<T>& target,T value){if(value>target)target=value;}
+void open(uint32_t){check(!fake::busHeld,"diagnostics take the bus themselves");++diagOpens;}
+void sample(){check(!fake::busHeld,"diagnostics sample outside the bus lock");}
+void closeLocked(){check(fake::busHeld,"diagnostics close under the bus lock");}
+}
 // LOGGER_IO_IMPLEMENTATION
 void reset(){fake::busHeld=true;sessionFile.close();fake::busHeld=false;fake::reset();fake::requireLock=true;mounted=true;openSession=false;used=bufferedRecords=0;counters.storage_errors=0;counters.log_drops=0;counters.flush_max_ms=0;yieldCalls=tick=0;failureDiagnostics=LoggerDiagnostics{};storageCard=FakeSd{};}
 void diagnostic(LoggerFailureReason reason,Failure operation,int error,uint32_t failures=1){

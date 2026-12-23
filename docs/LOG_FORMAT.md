@@ -11,6 +11,26 @@ The system clock follows GNSS time, so FAT file dates are real local time
 1980 creation date; its modification date is right after the next write with a
 known time. Use `utc` in the records, not file dates, to order drives.
 
+## Diagnostics file
+
+Each capture also writes `/diag/LT-xxxxxxxx.csv`, one row every ten seconds and
+one at Stop. It contains health counters only: no coordinates, addresses, names,
+packet contents or keys. `monotonic_ms` matches the session log, so a row can be
+joined to a place later. Uploads and exporters ignore this folder.
+
+| Columns | Meaning, per interval unless noted |
+|---|---|
+| `wifi`, `ble`, `lora`; `drop_*` | Records written, and records lost, by kind |
+| `ingress_peak`, `writer_peak` | Fullest queue state (12 and 8 slots on Cardputer) |
+| `flushes`, `flush_ms`, `flush_max_ms`, `loop_max_ms` | SD writes, their total and longest time; longest main-loop pass |
+| `lora_ok`, `lora_crc`, `lora_failed`, `lora_error` | Good packets, damaged packets, other failures and the last RadioLib code |
+| `rssi_min`, `rssi_max`, `radio_ok` | Channel level sampled once a second (0 = no sample) and whether the receiver is listening now |
+| `gps_fix`, `sats`, `errors_total`, `heap_*` | Current state; errors since boot; free, lowest and largest free internal memory in bytes |
+
+The first line holds firmware, board, scan settings and the ESP-IDF reset
+reason, which shows whether the previous run crashed or lost power. A failed
+diagnostics write closes only this file.
+
 ## Common fields and time
 
 | Field | Meaning |

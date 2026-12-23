@@ -5,6 +5,7 @@
 #include "recon.h"
 #include "mesh_decode.h"
 #include "lora_scan.h"
+#include "run_diagnostics.h"
 
 namespace tunnel {
 constexpr size_t RAW_MAX = 1024;
