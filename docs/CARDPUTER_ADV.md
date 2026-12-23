@@ -57,6 +57,10 @@ the SD card. Autostart always uses Drive, without changing the saved choice.
 The green line shows session time and, approximately, the distinct Wi-Fi
 networks (`nets`) or MeshCore nodes with a received advert (`nodes`).
 
+`Drop` (records lost) and `Err` (radio or SD errors) appear on the same line only
+when they happen in the current session. A new start clears them; the log and the
+diagnostics file keep the totals since boot.
+
 A BLE device is recorded again only after the receiver moved about 25 m, at most
 every two seconds, or once a minute when standing. Recon is not affected.
 

@@ -52,6 +52,7 @@ bool quietActive=false,quietRadios=false,quietDisplay=false;
 esp_timer_handle_t quietTimer=nullptr;
 uint32_t totals[3]{},lastAlert=0,reconTotal=0;
 uint32_t meshDecoded=0,meshUnknown=0;
+uint32_t dropsBase=0,errorsBase=0; // Totals when the shown session started.
 uint32_t sessionAt=0; // Counts for the Wardriver status line, current session only.
 DistinctCounter<16384> sessionNetworks;
 DistinctCounter<4096> sessionNodes;
@@ -333,6 +334,8 @@ __attribute__((noinline)) bool logSessionMarker(Kind kind,CaptureMode mode,uint3
   if(kind==Kind::Stop)new (&marker.radio_coverage) lora_scan::Status(loraScanStatus());
   return logObservation(marker);
 }
+uint32_t totalDrops() { return counters.ingress_drops.load()+counters.log_drops.load(); }
+uint32_t totalErrors() { return counters.storage_errors.load()+counters.radio_errors.load()+counters.malformed.load(); }
 void requestSession() {
   if(messageOwner!=MessageOwner::Off){strlcpy(model.notice,"Close Messages before starting capture",sizeof(model.notice));return;}
   if(shutdownPending) { strlcpy(model.notice,"Shutdown in progress",sizeof(model.notice)); return; }
@@ -365,6 +368,7 @@ void requestSession() {
   captureStorageFailed=false;
   memset(totals,0,sizeof(totals));
   meshDecoded=meshUnknown=0;
+  dropsBase=totalDrops();errorsBase=totalErrors();
   sessionAt=millis();sessionNetworks.reset();sessionNodes.reset();
   reconTotal=0;
   model.last_channel_text[0]=0;
@@ -619,8 +623,8 @@ void refreshModel() {
   model.messages_transitioning=messageOwner==MessageOwner::Pausing||messageOwner==MessageOwner::Restoring;
   model.saving=stopping;model.running=capturing; model.sd=storageReady(); model.lora_ready=loraReady();
   model.wifi=totals[0]; model.ble=totals[1]; model.lora=totals[2];
-  model.drops=counters.ingress_drops+counters.log_drops;
-  model.errors=counters.storage_errors+counters.radio_errors+counters.malformed;
+  model.drops=totalDrops()-dropsBase;
+  model.errors=totalErrors()-errorsBase;
   model.nmea_chars=gnssCharacters();
   model.capture=config.capture;
   if(capturing.load())model.elapsed_s=(millis()-sessionAt)/1000;

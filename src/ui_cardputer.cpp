@@ -457,8 +457,11 @@ void drawDrive(const ui::Model& m) {
   else snprintf(text,sizeof(text),"%lu:%02lu  %s %lu",(unsigned long)(m.elapsed_s/3600),(unsigned long)(m.elapsed_s/60%60),
                 nodes?"nodes":"nets",(unsigned long)(nodes?m.nodes:m.networks));
   label(text,4,82,GREEN,18);
-  snprintf(text,sizeof(text),"Drop %lu  Err %lu",(unsigned long)m.drops,(unsigned long)m.errors);
-  labelRight(text,234,82,(m.drops||m.errors)?AMBER:MUTED,20);
+  // Shown only once this session actually lost something or saw an error.
+  text[0]=0;
+  if(m.drops)snprintf(text,sizeof(text),"Drop %lu%s",(unsigned long)m.drops,m.errors?"  ":"");
+  if(m.errors)snprintf(text+strlen(text),sizeof(text)-strlen(text),"Err %lu",(unsigned long)m.errors);
+  if(text[0])labelRight(text,234,82,AMBER,20);
   if(tab==2) {
     label(m.profile[0]?m.profile:"Choose LoRa region",4,91,MUTED);
     const auto* latest=ui::messages::latestChannel(m);

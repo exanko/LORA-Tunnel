@@ -15,6 +15,9 @@ struct Observation {Kind kind=Kind::Start;CaptureMode mode=CaptureMode::Wardrive
 struct Summary{bool used=false;char id[24]{};};
 struct Model {char notice[100]{},shutdown_error[100]{},last_channel_text[64]{};bool recon=false;} model;
 struct Config {bool buzzer=true;unsigned recon_alert_min=2;CaptureSetup capture;} config;
+uint32_t dropsBase=0,errorsBase=0;
+uint32_t totalDrops(){return 7;}
+uint32_t totalErrors(){return 9;}
 uint32_t sessionAt=0;
 struct {void reset(){}} sessionNetworks,sessionNodes;
 bool loraOK=true;
@@ -154,7 +157,7 @@ void testAlerts(){
 }
 void testConfigScratchGuard(){
  reset();config.capture.mode=CAPTURE_STATIC;loraOK=false;requestSession();expect(!capturing.load()&&starts==0,"LoRa-only capture refuses to record nothing");
- loraOK=true;requestSession();expect(capturing.load(),"LoRa-only capture starts with a ready radio");config.capture=CaptureSetup{};
+ loraOK=true;requestSession();expect(capturing.load(),"LoRa-only capture starts with a ready radio");expect(dropsBase==7&&errorsBase==9,"a new session shows drops and errors from zero");config.capture=CaptureSetup{};
  reset();expect(configScratchAllowed(),"stopped initialized idle device may lend framebuffer scratch");
  loggerFree=false;expect(!configScratchAllowed(),"pending writer I/O cannot share config framebuffer scratch");
  configScratchStartup=true;expect(configScratchAllowed(),"startup may load config before writer initialization");

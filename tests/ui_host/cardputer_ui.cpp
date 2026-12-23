@@ -164,6 +164,9 @@ int main(int argc,char** argv) {
   std::strcpy(model.lora_detail,"Locked / decoded 5 / other 12");
   model.elapsed_s=2537;model.networks=312;model.nodes=8;
   capture(output,"wardriver",model);expect(screenHas("0:42  nets 312")&&!screenHas("BLE WINDOW"),"session time and networks replace the scan phase");
+  expect(!screenHas("Drop")&&!screenHas("Err "),"no loss or error text without a reason");
+  model.errors=12;capture(output,"wardriver-errors",model);expect(screenHas("Err 12")&&!screenHas("Drop"),"errors appear alone");
+  model.drops=3456;capture(output,"wardriver-drops",model);expect(screenHas("Drop 3456  Err 12"),"drops and errors appear together");model.drops=model.errors=0;
   expect(screenHas("x1204")&&screenHas("-53dBm"),"a long name never hides signal and count");
   expect(iconInk(143)==GREEN&&iconInk(155)==GREEN&&iconInk(168)==GREEN,"SD, GPS and recording icons are green");
   model.gps=false;model.gps_data=true;model.storage_trouble=true;model.saving=true;capture(output,"wardriver-between",model);

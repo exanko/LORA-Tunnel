@@ -17,6 +17,9 @@ std::atomic<bool> capturing{false};
 uint32_t shutdownErrors=0,shutdownDrops=0,shutdownAt=0;
 struct {std::atomic<uint32_t> storage_errors{0},log_drops{0};} counters;
 struct {char region[12]="US";bool buzzer=true,lora_enabled=true;int messages=0;CaptureSetup capture;} config;
+uint32_t dropsBase=0,errorsBase=0;
+uint32_t totalDrops(){return 7;}
+uint32_t totalErrors(){return 9;}
 uint32_t sessionAt=0;
 struct {void reset(){}} sessionNetworks,sessionNodes;
 
