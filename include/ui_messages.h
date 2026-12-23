@@ -293,9 +293,9 @@ inline bool submit(State& s,const char* value,const Model& m,Handler emit) {
     if(!value[0]) {std::snprintf(s.error,sizeof(s.error),"Type a message before sending");return false;}
     if(std::strlen(value)>tunnel::messaging::TextBytes) {std::snprintf(s.error,sizeof(s.error),"Message exceeds 120 bytes");return false;}
     if(!m.messages.active || !m.messages.tx_enabled) {std::snprintf(s.error,sizeof(s.error),"Enable TX in Messages before sending");return false;}
-    if(s.compose_protocol!=m.messages.protocol) {std::snprintf(s.error,sizeof(s.error),"Protocol changed; reopen the conversation");return false;}
+    if(s.compose_protocol!=m.messages.protocol) {std::snprintf(s.error,sizeof(s.error),"Protocol changed; reopen the chat");return false;}
     if(s.target>=0) {
-      if(!m.messages.contacts||unsigned(s.target)>=std::min(unsigned(m.messages.contact_count),unsigned(tunnel::messaging::ContactCount))){std::snprintf(s.error,sizeof(s.error),"Contact changed; reopen the conversation");return false;}
+      if(!m.messages.contacts||unsigned(s.target)>=std::min(unsigned(m.messages.contact_count),unsigned(tunnel::messaging::ContactCount))){std::snprintf(s.error,sizeof(s.error),"Contact changed; reopen the chat");return false;}
       const auto& current=m.messages.contacts[s.target];
       if(current.protocol!=s.contact.protocol||current.protocol!=m.messages.protocol||current.node!=s.contact.node||
           std::memcmp(current.public_key,s.contact.public_key,32)||!canDirect(current)){

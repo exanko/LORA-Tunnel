@@ -8,6 +8,8 @@ namespace ui {
 struct Model {
   tunnel::messaging::View messages{};
   bool messages_transitioning=false, saving=false;
+  // Status icons: valid sentences without a fix; SD mounted but records lost.
+  bool gps_data=false, storage_trouble=false;
   char last_channel_text[64]{};
   bool running = false, recon = false, sd = false, gps = false, lora_ready = false;
   uint32_t wifi = 0, ble = 0, lora = 0, drops = 0, errors = 0, nmea_chars = 0;

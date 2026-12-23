@@ -6,6 +6,11 @@ export or upload: they retain observations and raw radio bytes that a mapping
 CSV cannot represent. The formal structural contract is
 `schemas/observation-v1.schema.json` (JSON Schema draft 2020-12).
 
+The system clock follows GNSS time, so FAT file dates are real local time
+(Central Europe). A file created before the receiver knows the time keeps a
+1980 creation date; its modification date is right after the next write with a
+known time. Use `utc` in the records, not file dates, to order drives.
+
 ## Common fields and time
 
 | Field | Meaning |

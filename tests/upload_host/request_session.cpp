@@ -60,6 +60,7 @@ uint64_t esp_timer_get_time(){return 123456789000ULL;}
 bool logObservation(const Observation& value){++logged;lastMarker=value;return acceptMarker;}
 void startCapture(unsigned id,CaptureMode mode){++starts;sessionId=id;captureMode=mode;capturing=true;}
 void scannersStart(){++radioStarts;}
+namespace board { constexpr bool HAS_KEYBOARD=false; }
 #include "request_session_actual.inc"
 unsigned checks=0;
 void expect(bool condition,const char* message){++checks;if(!condition){std::cerr<<"FAIL "<<message<<"\n";std::exit(1);}}

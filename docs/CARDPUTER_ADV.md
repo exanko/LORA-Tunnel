@@ -24,6 +24,12 @@ Official references: [Cardputer ADV](https://docs.m5stack.com/en/core/Cardputer-
 5. Stop and save before removing the card, resetting, or switching firmware.
    Inspect the saved `/sessions` files after a short first capture.
 
+Every page uses the same grid: title, status icons and battery on top, one
+context line, content, one notice line and the key help. The icons are the SD
+card, GNSS and recording. Green means working, red not working, and yellow in
+between: records lost in this session, GNSS data without a fix, or a session
+still being saved. Recording also changes shape: triangle, pause or square.
+
 The physical keyboard replaces the Heltec touchscreen:
 
 | Screen | Controls |
@@ -31,7 +37,7 @@ The physical keyboard replaces the Heltec touchscreen:
 | Navigation | Fn arrows or bare `;` up, `.` down, `,` left, `/` right; Enter selects; Esc/backtick goes back |
 | Home | W Wardriver, R Recon, S Settings |
 | Wardriver / Recon | Space starts/stops; S Settings; Esc Home (capture continues) |
-| Wardriver | Left/right changes radio tab |
+| Wardriver | Left/right (also `<` / `>`) changes radio tab; C Messages |
 | Recon | Left/right category; up/down match; Enter evidence; M sound |
 | Credentials | Type using Shift/Fn as needed; Backspace deletes; Enter saves; Esc cancels; secrets are masked |
 | Region | Up/down chooses; Enter saves; Esc goes back, or skips LoRa during first setup |

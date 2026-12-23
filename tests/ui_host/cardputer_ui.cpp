@@ -8,6 +8,7 @@
 std::uint32_t hostMillis=0;
 #include "../../src/ui_cardputer.cpp"
 #include "messaging_regression.h"
+#include "local_clock.h"
 
 namespace {
 unsigned assertions=0;
@@ -18,14 +19,48 @@ void expect(bool ok,const char* message) {++assertions;if(!ok){std::cerr<<"FAIL:
 void key(input::KeyCode code,ui::Model& model,char character=0) {hostMillis+=20;ui::keyboard({code,character},model);ui::tick(model);}
 void textKey(char c,ui::Model& model) {key(input::KeyCode::Text,model,c);}
 std::string quote(const std::string& text) {std::string out="\"";for(char c:text){if(c=='\\'||c=='\"')out+='\\';out+=c;}return out+'\"';}
+void layoutIsClean(const char* name) {
+  // Texts never touch each other, whatever the page, and stay out of the reserved lines.
+  std::vector<lgfx::Command> texts;
+  for(const auto& c:hw::display().commands) {
+    if(c.kind=="rect" && c.w==WIDTH && c.h==HEIGHT)texts.clear();
+    if(c.kind=="text" && c.w)texts.push_back(c);
+  }
+  bool header=false,footer=false;
+  for(size_t i=0;i<texts.size();++i) {
+    const auto& a=texts[i];
+    if(a.text=="LORA TUNNEL")header=a.y==5;
+    if(a.y==124)footer=true;
+    const bool allowed=a.y==5 || a.y==124 || a.y==NOTICE_Y || (a.y>=INFO_Y && a.y+8<=NOTICE_Y);
+    if(!allowed)std::cerr<<name<<": '"<<a.text<<"' at y="<<a.y<<"\n";
+    expect(allowed,"text stays on the common grid");
+    for(size_t j=i+1;j<texts.size();++j) {
+      const auto& b=texts[j];
+      const bool overlap=a.x<b.x+b.w && b.x<a.x+a.w && a.y<b.y+b.h && b.y<a.y+a.h;
+      if(overlap)std::cerr<<name<<": '"<<a.text<<"' over '"<<b.text<<"'\n";
+      expect(!overlap,"texts never overlap");
+    }
+  }
+  expect(header&&footer,"title and key help stay at the same height on every page");
+}
 void capture(const char* directory,const char* name,ui::Model& model,bool repaint=true) {
-  if(repaint) {dirty=true;hw::display().commands.clear();ui::tick(model);}
+  if(repaint) {
+    dirty=true;hw::display().commands.clear();hostTruncated.clear();ui::tick(model);
+    for(const auto& cut:hostTruncated)std::cerr<<name<<": cut text '"<<cut<<"'\n";
+    expect(hostTruncated.empty(),"no text is cut on an ordinary screen");
+    layoutIsClean(name);
+  }
   std::ofstream out(std::string(directory)+"/"+name+".json",std::ios::binary);out<<"[";bool first=true;
   for(const auto& c:hw::display().commands){if(!first)out<<",";first=false;
     out<<"{\"kind\":"<<quote(c.kind)<<",\"text\":"<<quote(c.text)<<",\"x\":"<<c.x<<",\"y\":"<<c.y<<",\"w\":"<<c.w<<",\"h\":"<<c.h<<",\"r\":"<<c.r<<",\"color\":"<<c.color<<",\"scale\":"<<c.scale<<"}";}
   out<<"]\n";expect(bool(out),"preview command file written");
 }
 bool screenHas(const char* text) {for(const auto& c:hw::display().commands)if(c.text.find(text)!=std::string::npos)return true;return false;}
+uint16_t iconInk(int left) { // Color of the status icon drawn in this column block.
+  uint16_t ink=0;
+  for(const auto& c:hw::display().commands)if(c.kind=="rect" && c.h==1 && c.y>=4 && c.y<16 && c.x>=left && c.x<left+10)ink=uint16_t(c.color);
+  return ink;
+}
 void messagingChecks(const char* output,ui::Model& m) {
   ui_message_regression::run(expect);
   using ui::messages::Screen;using tunnel::messaging::Delivery;using tunnel::mesh::Protocol;
@@ -123,9 +158,25 @@ int main(int argc,char** argv) {
   textKey(' ',model);expect(sent.back().action==ui::Action::ToggleSession,"Space starts capture");
   model.running=true;model.wifi=324;model.ble=2014;model.lora=17;model.gps=true;strcpy(model.phase,"BLE WINDOW");
   strcpy(model.profile,"US LongFast / 906.875 MHz");
-  strcpy(model.recent[0][0],"Example AP  -53 dBm  CH6");strcpy(model.recent[0][1],"Test network  -71 dBm  CH11");
-  strcpy(model.recent[1][0],"Example beacon  -60 dBm");strcpy(model.recent[2][0],"?12ab34cd  -93 dBm  7.5 dB");
-  capture(output,"wardriver",model);key(input::KeyCode::Left,model);expect(tab==2,"radio tabs wrap backward");
+  strcpy(model.recent[0][0],"Example access point name -53dBm x1204");strcpy(model.recent[0][1],"Test network -71dBm x11");
+  strcpy(model.recent[1][0],"Example beacon -60dBm x3");strcpy(model.recent[2][0],"[MC] 12ab34cd -93dBm x7");
+  std::strcpy(model.gps_detail,"GPS FIX / 9 satellites used");std::strcpy(model.utc,"2026-12-23T14:39:00Z");
+  std::strcpy(model.lora_detail,"Locked / decoded 5 / other 12");
+  capture(output,"wardriver",model);
+  expect(screenHas("x1204")&&screenHas("-53dBm"),"a long name never hides signal and count");
+  expect(iconInk(143)==GREEN&&iconInk(155)==GREEN&&iconInk(168)==GREEN,"SD, GPS and recording icons are green");
+  model.gps=false;model.gps_data=true;model.storage_trouble=true;model.saving=true;capture(output,"wardriver-between",model);
+  expect(iconInk(143)==AMBER&&iconInk(155)==AMBER&&iconInk(168)==AMBER,"in-between states are yellow");
+  model.gps_data=model.storage_trouble=model.saving=model.running=model.sd=false;
+  std::strcpy(model.notice,"Insert SD, then Setup > Retry SD");capture(output,"wardriver-bad",model);
+  expect(iconInk(143)==RED&&iconInk(155)==RED&&iconInk(168)==RED,"missing SD, GPS and recording are red");
+  tab=2;capture(output,"lora-notice",model);tab=0;
+  dirty=false;hw::display().commands.clear();model.sd=true;ui::tick(model);
+  expect(iconInk(143)==GREEN,"a changed state repaints the icons at once");
+  model.notice[0]=0;model.running=model.gps=true;
+  textKey('>',model);expect(tab==1,"the printed > switches the tab");textKey('<',model);expect(tab==0,"the printed < switches back");
+  key(input::KeyCode::Down,model);expect(tab==1,"the > key without Shift switches the tab too");key(input::KeyCode::Up,model);expect(tab==0,"and back");
+  key(input::KeyCode::Left,model);expect(tab==2,"radio tabs wrap backward");
   capture(output,"lora",model);key(input::KeyCode::Back,model);expect(model.running,"Home does not stop capture");
   textKey('r',model);expect(sent.back().action==ui::Action::ToggleMode && sent.back().field==1,"Recon requests mode transition");
   model.recon=true;model.recon_total=6;
@@ -240,14 +291,14 @@ int main(int argc,char** argv) {
   expect(screenHas("Upload preference save failed"),"Uploads also shows setting/refusal notice");
   bool statusLine=false,noticeLine=false;
   for(const auto& command:hw::display().commands){
-    if(command.text.find("WDGWars: job queued")!=std::string::npos)statusLine=command.y==98;
+    if(command.text.find("WDGWars: job queued")!=std::string::npos)statusLine=command.y==DETAIL_Y;
     if(command.text.find("Upload preference save failed")!=std::string::npos)noticeLine=command.y==110;}
   expect(statusLine&&noticeLine,"status and action notice occupy distinct nonoverlapping rows");capture(output,"uploads-status-notice",model);
   expect(!ui::allowsBackgroundUpload()&&ui::allowsUploadJobPolling(),"Uploads allows existing-job polling but suppresses new automatic uploads");
   for(Page guarded:{Page::Credentials,Page::Edit,Page::Power,Page::MeshSettings,Page::MeshChoice}){show(guarded);expect(!ui::allowsBackgroundUpload()&&!ui::allowsUploadJobPolling(),"editing and Power suppress both network scheduling paths");}
   show(Page::Settings);expect(ui::allowsBackgroundUpload()&&ui::allowsUploadJobPolling(),"normal idle page allows automatic work and job continuation");
   show(Page::Uploads);focus=6;hw::display().commands.clear();dirty=true;ui::tick(model);
-  expect(screenHas("Cancel upload")&&screenHas("3/3"),"Cancel remains reachable on third Uploads page");
+  expect(screenHas("Cancel upload"),"Cancel remains reachable on the last Uploads page");
   key(input::KeyCode::Select,model);expect(sent.back().action==ui::Action::CancelUpload,"third-page cancel action preserved");
   show(Page::Settings);focus=8;model.autostart=false;capture(output,"settings-autostart",model);
   expect(screenHas("Autostart wardriving: OFF"),"autostart row shows its state");key(input::KeyCode::Select,model);
@@ -283,5 +334,9 @@ int main(int argc,char** argv) {
   expect(ui::inputLatencyMaxMs()>=45,"input latency includes queued time before draw");
   expect(latencyCount==64,"latency sample storage stays bounded after many key events");
   expect(ui::inputLatencyP95Ms()<=ui::inputLatencyMaxMs(),"latency percentile bounded by maximum");
+  expect(!tunnel::clockNeedsUpdate(0,0)&&!tunnel::clockNeedsUpdate(1704067200U,0),"missing or implausible GNSS time never sets the clock");
+  expect(tunnel::clockNeedsUpdate(1798036740U,12)&&!tunnel::clockNeedsUpdate(1798036740U,1798036739)&&tunnel::clockNeedsUpdate(1798036740U,1798036800),"GNSS time sets an unset clock and corrects a wrong one");
+  tunnel::applyTimeZone();const time_t summer=1782864000,winter=1798036740;
+  expect(std::localtime(&summer)->tm_isdst==1&&std::localtime(&winter)->tm_isdst==0,"file dates follow Central European summer time");
   std::cout<<"Cardputer UI: "<<assertions<<" checks passed; all draw bounds checked. Synthetic previews only.\n";
 }

@@ -103,7 +103,7 @@ bool updateSettings(int,const char*){return true;}
 void radioFailure(const char* text){live.tx_enabled=false;strlcpy(live.status,text,sizeof(live.status));}
 }}
 void startMessages(int protocol,const char*){messageOwner=MessageOwner::Active;messaging::live.active=true;messaging::live.identity_ready=true;messaging::live.protocol=mesh::Protocol(protocol);strlcpy(messaging::live.status,"Listening; TX is off",64);}
-bool stopMessages(){if(!radioStopOk){strlcpy(model.notice,"Radio stop failed; retry before leaving",64);return false;}messageOwner=MessageOwner::Off;messaging::live={};return true;}
+bool stopMessages(){if(!radioStopOk){strlcpy(model.notice,"Radio stop failed; retry leaving",64);return false;}messageOwner=MessageOwner::Off;messaging::live={};return true;}
 
 // @MAIN_ACTIONS@
 
@@ -143,12 +143,12 @@ int main(){
   cancelOk=true;execute(ui::Action::ToggleMessageTx,0);
   expect(!messaging::live.tx_enabled&&!model.notice[0],"successful TX cancellation exposes listening status");
   std::strcpy(config.region,"RU");const auto enables=messaging::enableCalls;execute(ui::Action::ToggleMessageTx,1);
-  expect(messaging::enableCalls==enables&&!messaging::live.tx_enabled&&notice("This region is receive-only for messaging"),"unsupported TX region is rejected visibly before engine enabling");
+  expect(messaging::enableCalls==enables&&!messaging::live.tx_enabled&&notice("Region is receive-only for messages"),"unsupported TX region is rejected visibly before engine enabling");
   std::strcpy(config.region,"US");execute(ui::Action::ToggleMessageTx,9);
   expect(messaging::enableCalls==enables&&notice("Invalid transmission selection"),"invalid TX value cannot become implicit enable");
 
   radioStopOk=false;execute(ui::Action::StopMessages);
-  expect(messageOwner==MessageOwner::Active&&notice("Radio stop failed; retry before leaving"),"failed stop retains ownership and its specific reason");
+  expect(messageOwner==MessageOwner::Active&&notice("Radio stop failed; retry leaving"),"failed stop retains ownership and its specific reason");
   radioStopOk=true;execute(ui::Action::StopMessages);
   expect(chatActions.owner_before==unsigned(MessageOwner::Active)&&chatActions.owner_after==unsigned(MessageOwner::Off),"explicit stop records ownership transition");
   expect(notice("Messages stopped; capture ready"),"successful stop has visible completion");
@@ -165,7 +165,7 @@ int main(){
   execute(ui::Action::SaveMeshtasticPreset,0,"LONG_TURBO");
   expect(notice("Mesh settings saved to SD"),"re-saving current selection truthfully reports save success without implying a change");
   saveOk=false;execute(ui::Action::SaveMeshtasticPreset,0,"LONG_FAST");
-  expect(notice("Profile/slot unavailable or save failed"),"failed mesh save cannot claim saved success");saveOk=true;
+  expect(notice("Profile unavailable or save failed"),"failed mesh save cannot claim saved success");saveOk=true;
 
   const auto calls=messaging::sendCalls;shutdownPending=true;execute(ui::Action::SendMessage,-1,"discard during shutdown");
   expect(chatActions.ignored_shutdown==1&&messaging::sendCalls==calls,"shutdown-discarded actions are counted and never sent");
@@ -177,14 +177,14 @@ int main(){
   serviceCaptureStorage();expect(capturing&&producerStops==0,"healthy storage never stops capture");
   storageOk=false;writerIdle=false;serviceCaptureStorage();
   expect(!capturing&&stopping&&captureStorageFailed&&producerStops==1&&scannerStops==1&&drains==1,"storage loss closes producer admission and drains through actual Stop lifecycle");
-  expect(notice("SD failed; stopping capture. Log incomplete"),"storage failure is explicit while queued records drain");
+  expect(notice("SD failed; capture stops, log cut"),"storage failure is explicit while queued records drain");
   serviceCaptureStorage();expect(producerStops==1&&scannerStops==1,"latched storage loss never toggles stopped capture back on or retries producer stop");
   markerOk=false;completeStopForTest();
   expect(stopping&&stopMarkers==1,"full writer queue keeps bounded Stop marker retry pending");
   markerOk=true;completeStopForTest();
   expect(stopping&&stopMarkers==2,"accepted Stop marker waits for writer quiescence");
   writerIdle=true;storageOk=true;completeStopForTest();
-  expect(!stopping&&captureStorageFailed&&notice("Capture stopped: SD failed; log incomplete"),"latched failure cannot become saved success even if storage recovers before stop completes");
+  expect(!stopping&&captureStorageFailed&&notice("Capture stopped: SD failed, log cut"),"latched failure cannot become saved success even if storage recovers before stop completes");
   execute(ui::Action::SaveCredential,0,"synthetic credential");serviceCaptureStorage();
   expect(captureStorageFailed&&notice("Credential saved; see Uploads settings"),"latched failure does not hide meaningful unrelated action feedback");
   storageOk=false;const auto starts=startMarkers;requestSession();
@@ -193,11 +193,11 @@ int main(){
   storageOk=true;failStorageAtStart=true;requestSession();failStorageAtStart=false;
   expect(capturing&&!storageOk&&!captureStorageFailed,"fixture loses storage after accepted Start marker, before first capture loop");
   serviceCaptureStorage();completeStopForTest();
-  expect(!capturing&&!stopping&&captureStorageFailed&&producerStops==2&&notice("Capture stopped: SD failed; log incomplete"),"asynchronous session-open failure is caught on first service pass and cannot claim saved");
+  expect(!capturing&&!stopping&&captureStorageFailed&&producerStops==2&&notice("Capture stopped: SD failed, log cut"),"asynchronous session-open failure is caught on first service pass and cannot claim saved");
   storageOk=true;requestSession();
   expect(capturing&&!captureStorageFailed,"explicit healthy new capture start clears only the capture failure latch");
   requestSession();storageOk=false;serviceCaptureStorage();completeStopForTest();
-  expect(!capturing&&!stopping&&captureStorageFailed&&notice("Capture stopped: SD failed; log incomplete"),"storage failure during user-requested Stop remains incomplete at completion");
+  expect(!capturing&&!stopping&&captureStorageFailed&&notice("Capture stopped: SD failed, log cut"),"storage failure during user-requested Stop remains incomplete at completion");
 
   captureStorageFailed=false;strlcpy(model.notice,"Unrelated existing notice",64);const auto stopped=producerStops;
   serviceCaptureStorage();completeStopForTest();

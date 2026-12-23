@@ -21,6 +21,7 @@
 #include "messaging.h"
 #include "messaging_airtime.h"
 #include "utc_seconds.h"
+#include "local_clock.h"
 
 using namespace tunnel;
 namespace {
@@ -125,7 +126,7 @@ bool stopMessages() {
   if(messageOwner==MessageOwner::Off)return true;
   if(messageOwner==MessageOwner::Pausing){cancelMessageStart=true;return false;}
   if(messageOwner==MessageOwner::Restoring)return false;
-  if(!scannersMessagesEnd()){strlcpy(model.notice,"Radio stop failed; retry before leaving",sizeof(model.notice));return false;}
+  if(!scannersMessagesEnd()){strlcpy(model.notice,"Radio stop failed; retry leaving",sizeof(model.notice));return false;}
   messaging::end();
   model.messages=messaging::View{};
   return restoreAfterMessages()&&messageOwner==MessageOwner::Off;
@@ -134,7 +135,7 @@ void finishMessageStart() {
   if(!messaging::begin(requestedMessageProtocol,activeChatSettings(),defaultMessageChannel(),messaging::platformStorage())||
       !scannersMessagesBegin(requestedMessageProtocol,publicChatPreset)){
     messaging::end();scannersConfigureLoRa();restoreAfterMessages();
-    strlcpy(model.notice,"Messages unavailable; check radio/identity",sizeof(model.notice));return;
+    strlcpy(model.notice,"No Messages: check radio / identity",sizeof(model.notice));return;
   }
   messageOwner=MessageOwner::Active;model.notice[0]=0;
 }
@@ -142,10 +143,10 @@ void startMessages(int protocol,const char* preset="") {
   if(protocol!=1&&protocol!=2){strlcpy(model.notice,"Choose Meshtastic or MeshCore",sizeof(model.notice));return;}
   if(messageOwner!=MessageOwner::Off){strlcpy(model.notice,"Stop current Messages mode first",sizeof(model.notice));return;}
   if(capturing||stopping||!loggerIdle()||uploaderBusy()||!ready||shutdownPending||quietActive){
-    strlcpy(model.notice,"Stop and save capture/upload before Messages",sizeof(model.notice));return;
+    strlcpy(model.notice,"Stop capture/upload before Messages",sizeof(model.notice));return;
   }
   if(!config.lora_enabled||!regionHardwareCompatible()||!loraReady()){
-    strlcpy(model.notice,"Set a valid LoRa region and connect radio",sizeof(model.notice));return;
+    strlcpy(model.notice,"Set LoRa region and connect radio",sizeof(model.notice));return;
   }
   if(preset[0] && (protocol!=1 || (strcmp(preset,"LONG_FAST") && strcmp(preset,"LONG_TURBO")))) {
     strlcpy(model.notice,"Unknown public preset",sizeof(model.notice));return;
@@ -174,7 +175,7 @@ void serviceMessageOwner() {
   }else if(messageOwner==MessageOwner::Restoring){
     messageOwner=(result&1)?MessageOwner::Off:MessageOwner::Fault;
     if(!(result&1))shutdownAfterMessages=false;
-    strlcpy(model.notice,(result&1)?"Messages stopped; capture ready":"BLE restore failed; restart before capture",sizeof(model.notice));
+    strlcpy(model.notice,(result&1)?"Messages stopped; capture ready":"BLE restore failed; restart device",sizeof(model.notice));
   }
 }
 void emitDetectionAlert(const Observation& event,bool allowed,uint32_t now) {
@@ -341,8 +342,8 @@ void requestSession() {
     strlcpy(model.notice,"Cancelling upload before capture",sizeof(model.notice)); return;
   }
   if(!ready || stopping || !loggerIdle()) { strlcpy(model.notice,"Not ready; check diagnostics",sizeof(model.notice)); return; }
-  if(!scannersCaptureReady()) { strlcpy(model.notice,"BLE unavailable; restart before capture",sizeof(model.notice)); return; }
-  if(gnssControlPending()) { strlcpy(model.notice,"GPS restarting; try Start shortly",sizeof(model.notice)); return; }
+  if(!scannersCaptureReady()) { strlcpy(model.notice,"BLE unavailable; restart device",sizeof(model.notice)); return; }
+  if(gnssControlPending()) { strlcpy(model.notice,"GPS restarting; try again shortly",sizeof(model.notice)); return; }
   // Missing card is recoverable: require mount before recording a session.
   if(!storageReady()) { strlcpy(model.notice,"Insert SD, then Setup > Retry SD",sizeof(model.notice)); return; }
   uint32_t id=esp_random(); if(!id) id=1;
@@ -381,7 +382,7 @@ void serviceCaptureStorage() {
   // writer only marks storage unavailable; never run this lifecycle there.
   if(wasCapturing)requestSession();
   if(firstFailure||wasCapturing)
-    strlcpy(model.notice,"SD failed; stopping capture. Log incomplete",sizeof(model.notice));
+    strlcpy(model.notice,"SD failed; capture stops, log cut",sizeof(model.notice));
 }
 void selectMode(bool recon) {
   if(model.recon==recon) return;
@@ -393,7 +394,7 @@ void selectMode(bool recon) {
   memset(totals,0,sizeof(totals)); reconTotal=0;
   model.last_channel_text[0]=0;
   for(auto& summary:summaries) summary=Summary{};
-  strlcpy(model.notice,stopping?"Closing old session; wait to Start":"Mode selected. Press Start.",sizeof(model.notice));
+  strlcpy(model.notice,stopping?"Saving old session; please wait":board::HAS_KEYBOARD?"":"Mode selected. Press Start.",sizeof(model.notice));
 }
 void performActions() {
   Action action;
@@ -428,7 +429,7 @@ void performActions() {
       break;
     case ui::Action::ToggleMessageTx:
       if(action.field!=0&&action.field!=1)strlcpy(model.notice,"Invalid transmission selection",sizeof(model.notice));
-      else if(action.field&&(!messaging::dutyPercent(config.region)))strlcpy(model.notice,"This region is receive-only for messaging",sizeof(model.notice));
+      else if(action.field&&(!messaging::dutyPercent(config.region)))strlcpy(model.notice,"Region is receive-only for messages",sizeof(model.notice));
       else if(!action.field&&!scannersMessagesCancelTx())strlcpy(model.notice,"TX stop failed; retry Stop Messages",sizeof(model.notice));
       else if(!messaging::setTransmit(action.field!=0))messageFailure("Open Messages before changing TX");
       break;
@@ -441,14 +442,14 @@ void performActions() {
       uint8_t key[32]{},length=0;
       const bool valid=messaging::readHex(action.value,key,length)&&length==32&&action.field>=0;
       const bool ok=valid&&(action.action==ui::Action::TrustContact?messaging::trustContact(unsigned(action.field),key):messaging::forgetContact(unsigned(action.field),key));
-      if(!ok)strlcpy(model.notice,"Contact changed or busy; reopen contact",sizeof(model.notice));
+      if(!ok)strlcpy(model.notice,"Contact changed or busy; reopen it",sizeof(model.notice));
       break;
     }
     case ui::Action::SaveMessagingSetting:
       if(messaging::active() && publicChatPreset[0] && (action.field==1 || action.field==2)) {
-        strlcpy(model.notice,"Choose saved channel to edit its name/key",sizeof(model.notice));break;
+        strlcpy(model.notice,"Choose saved channel to edit its key",sizeof(model.notice));break;
       }
-      if(capturing||stopping||!loggerIdle()||uploaderBusy()||messaging::busy())strlcpy(model.notice,"Wait for capture/upload/message to finish",sizeof(model.notice));
+      if(capturing||stopping||!loggerIdle()||uploaderBusy()||messaging::busy())strlcpy(model.notice,"Wait for capture/upload to finish",sizeof(model.notice));
       else if(!storageReady())strlcpy(model.notice,"Insert SD to save messaging settings",sizeof(model.notice));
       else {
         messaging::View before;messaging::view(before);
@@ -504,7 +505,7 @@ void performActions() {
     case ui::Action::SaveMeshCoreProfile:
     case ui::Action::SaveLoRaDwell:
     case ui::Action::SavePublicDecode:
-      if(messageOwner!=MessageOwner::Off || capturing || stopping || !loggerIdle() || uploaderBusy())strlcpy(model.notice,"Stop capture/Messages before changing LoRa",sizeof(model.notice));
+      if(messageOwner!=MessageOwner::Off || capturing || stopping || !loggerIdle() || uploaderBusy())strlcpy(model.notice,"Stop capture/Messages before change",sizeof(model.notice));
       else if(!storageReady())strlcpy(model.notice,"Insert SD to save mesh settings",sizeof(model.notice));
       else {
         xSemaphoreTake(busMutex,portMAX_DELAY);
@@ -516,7 +517,7 @@ void performActions() {
         else if(action.action==ui::Action::SaveLoRaDwell && action.field>=0)saved=saveLoRaDwell(uint32_t(action.field));
         else if(action.action==ui::Action::SavePublicDecode && (action.field==0 || action.field==1))saved=savePublicDecode(action.field!=0);
         xSemaphoreGive(busMutex);
-        if(!saved)strlcpy(model.notice,"Profile/slot unavailable or save failed",sizeof(model.notice));
+        if(!saved)strlcpy(model.notice,"Profile unavailable or save failed",sizeof(model.notice));
         else if(!scannersConfigureLoRa())strlcpy(model.notice,"Saved; radio initialization failed",sizeof(model.notice));
         else if(!regionHardwareCompatible())strlcpy(model.notice,"Saved; profile outside radio band",sizeof(model.notice));
         else if(!config.lora_enabled)strlcpy(model.notice,"Saved; LoRa remains disabled",sizeof(model.notice));
@@ -524,7 +525,7 @@ void performActions() {
       }
       break;
     case ui::Action::SaveRegion:
-      if(messageOwner!=MessageOwner::Off || capturing || stopping || !loggerIdle() || uploaderBusy()) strlcpy(model.notice,"Stop capture/Messages before changing region",sizeof(model.notice));
+      if(messageOwner!=MessageOwner::Off || capturing || stopping || !loggerIdle() || uploaderBusy()) strlcpy(model.notice,"Stop capture/Messages before change",sizeof(model.notice));
       else if(xSemaphoreTake(busMutex,pdMS_TO_TICKS(300))!=pdTRUE)
         strlcpy(model.notice,"Storage busy; region was not changed",sizeof(model.notice));
       else {
@@ -554,7 +555,7 @@ void performActions() {
       }
       break;
     case ui::Action::RetryStorage:
-      if(messageOwner!=MessageOwner::Off || capturing || stopping || !loggerIdle() || uploaderBusy()) strlcpy(model.notice,"Stop capture/Messages before remounting SD",sizeof(model.notice));
+      if(messageOwner!=MessageOwner::Off || capturing || stopping || !loggerIdle() || uploaderBusy()) strlcpy(model.notice,"Stop capture/Messages before SD retry",sizeof(model.notice));
       else {
         xSemaphoreTake(busMutex,portMAX_DELAY);
         bool ok=mountStorage(); xSemaphoreGive(busMutex);
@@ -562,7 +563,7 @@ void performActions() {
       }
       break;
     case ui::Action::SaveCredential:
-      if(messageOwner!=MessageOwner::Off || capturing || stopping || !loggerIdle() || uploaderBusy()) strlcpy(model.notice,"Stop capture/Messages before saving keys",sizeof(model.notice));
+      if(messageOwner!=MessageOwner::Off || capturing || stopping || !loggerIdle() || uploaderBusy()) strlcpy(model.notice,"Stop capture/Messages before saving",sizeof(model.notice));
       else if(!storageReady()) strlcpy(model.notice,"No SD: key was not saved",sizeof(model.notice));
       else {
         xSemaphoreTake(busMutex,portMAX_DELAY);
@@ -575,6 +576,17 @@ void performActions() {
   chatActions.owner_after=unsigned(messageOwner);
   volatile char* secret=action.value;
   for(size_t i=0;i<sizeof(action.value);++i) secret[i]=0;
+}
+uint32_t storageTrouble() { return counters.storage_errors.load()+counters.log_drops.load(); }
+// Files on the card get real dates once the receiver knows the time.
+void serviceClock() {
+  static uint32_t checkedAt=0;
+  if(checkedAt && millis()-checkedAt<1000)return;
+  checkedAt=millis()|1U;
+  const uint32_t now=messageUtc();
+  if(!clockNeedsUpdate(now,time(nullptr)))return;
+  const timeval value{time_t(now),0};
+  settimeofday(&value,nullptr);
 }
 void refreshModel() {
   messaging::view(model.messages);
@@ -593,6 +605,12 @@ void refreshModel() {
   model.recon_total=reconTotal;
   const auto fix=currentFix(); model.gps=fix.valid; strlcpy(model.utc,fix.utc,sizeof(model.utc));
   const auto gps=gnssDiagnostics();
+  model.gps_data=gps.bytes && gps.last_sentence_age_ms<=3000;
+  // Judge the card by the current session; earlier failures were already reported.
+  static uint32_t troubleSession=0,troubleBase=0;
+  if(!capturing.load()) troubleBase=storageTrouble();
+  else if(troubleSession!=sessionId.load()) { troubleSession=sessionId.load(); troubleBase=storageTrouble(); }
+  model.storage_trouble=storageTrouble()!=troubleBase;
   if(!gps.bytes) strlcpy(model.gps_detail,"GNSS: waiting for serial data",sizeof(model.gps_detail));
   else if(gps.last_sentence_age_ms>3000) strlcpy(model.gps_detail,"GNSS: no fresh valid sentences",sizeof(model.gps_detail));
   else if(fix.valid) snprintf(model.gps_detail,sizeof(model.gps_detail),"GPS FIX / %u satellites used",fix.satellites);
@@ -711,7 +729,7 @@ void serviceShutdown() {
   if(!shutdownPending) return;
   if(uploaderBusy()) {
     uploaderCancel();
-    if(millis()-shutdownAt>30000) shutdownCancelled("Upload cancellation pending; stay awake");
+    if(millis()-shutdownAt>30000) shutdownCancelled("Upload still cancelling; stay awake");
     return;
   }
   const auto decision=shutdownDecision(capturing.load(),stopping,loggerIdle(),shutdownHadSession,
@@ -845,6 +863,7 @@ void serialCommands() {
 }
 
 void setup() {
+  applyTimeZone();
   allocationHookReady=heap_caps_register_failed_alloc_callback(allocationFailed)==ESP_OK;
   Serial.begin(115200); // No wait for USB: standalone boot is mandatory.
   busMutex=xSemaphoreCreateMutex(); actions=xQueueCreate(4,sizeof(Action));
@@ -902,7 +921,7 @@ void loop() {
   if(!hardwareReady) { serialCommands(); delay(10); return; }
   if(quietActive) { gnssTick(); serialCommands(); delay(5); return; }
   serviceAlerts();
-  gnssTick(); serviceAutostart(); serviceCaptureStorage(); scannersTick(); drain(8); performActions(); serialCommands();serviceMessageOwner();
+  gnssTick(); serviceClock(); serviceAutostart(); serviceCaptureStorage(); scannersTick(); drain(8); performActions(); serialCommands();serviceMessageOwner();
   serviceCaptureStorage();
   if(shutdownAfterMessages&&messageOwner==MessageOwner::Off){shutdownAfterMessages=false;callback(ui::Action::Shutdown,0,"");}
   serviceAlerts();
@@ -925,7 +944,7 @@ void loop() {
     if(endQueued && loggerIdle()) {
       stopping=false; endQueued=false;
       if(!storageReady())captureStorageFailed=true;
-      strlcpy(model.notice,captureStorageFailed?"Capture stopped: SD failed; log incomplete":"Session saved. Uploads run while idle.",sizeof(model.notice));
+      strlcpy(model.notice,captureStorageFailed?"Capture stopped: SD failed, log cut":"Session saved. Uploads run while idle.",sizeof(model.notice));
     }
   }
   static uint32_t lastBattery=0;

@@ -1,4 +1,5 @@
 #include "uploader.h"
+#include "local_clock.h"
 #include "scanners.h"
 #include "upload_csv.h"
 #include "upload_protocol.h"
@@ -279,11 +280,12 @@ bool associate(const Work& work) {
   status("Connecting to configured home Wi-Fi");
   WiFi.persistent(false);WiFi.setAutoReconnect(false);WiFi.mode(WIFI_STA);WiFi.begin(work.settings.wifi_name,work.settings.wifi_password);
   const uint32_t start=millis();while(WiFi.status()!=WL_CONNECTED&&millis()-start<20000)if(!delayUntil(100))return false;
-  if(WiFi.status()!=WL_CONNECTED){status("Home Wi-Fi unavailable; uploads deferred");return false;}
+  if(WiFi.status()!=WL_CONNECTED){status("Home Wi-Fi not found; upload deferred");return false;}
   // Certificate validation always remains enabled; establish wall time first.
   if(time(nullptr)<1735689600) {
     configTime(0,0,"time.cloudflare.com","pool.ntp.org");const uint32_t at=millis();
     while(time(nullptr)<1735689600&&millis()-at<15000)if(!delayUntil(100))return false;
+    applyTimeZone(); // configTime() switched the zone to UTC
   }
   if(time(nullptr)<1735689600){status("Clock unavailable; TLS upload deferred");return false;}return !stopped();
 }
@@ -539,7 +541,7 @@ void uploadMaintenance(void* argument) {
     if(!paused) status("BLE pause failed; upload deferred");
   }
   const bool cleanupReady=paused&&!stopped()&&waitForBleTaskCleanup();
-  if(paused&&!stopped()&&!cleanupReady)status("BLE cleanup unavailable; upload deferred");
+  if(paused&&!stopped()&&!cleanupReady)status("BLE cleanup failed; upload deferred");
   if(cleanupReady) {
     TaskHandle_t task=nullptr;workerFinished=false;
     if(xTaskCreatePinnedToCore(worker,"upload",16384,work,1,&task,0)==pdPASS) {
@@ -556,7 +558,7 @@ void uploadMaintenance(void* argument) {
     char completion[sizeof(statusText)];uploaderStatus(completion,sizeof(completion));
     status("Restoring BLE scanner");
     if(scannersRestoreBleAfterUpload())status(completion);
-    else {status("BLE restore failed; restart before capture");if(checking)selfCheckState=3;}
+    else {status("BLE restore failed; restart device");if(checking)selfCheckState=3;}
   }
   if(checking&&(stopped()||selfCheckState.load()!=2))selfCheckState=3;
 }
@@ -591,7 +593,7 @@ bool uploaderRequest(int service) {
   if(service< -1||service>2||busy||!storageReady())return false;
   unsigned mask=service<0?enabled(config):(1U<<service);unsigned valid=0;
   for(int i=0;i<3;++i)if((mask&(1U<<i))&&credentials(config,i))valid|=1U<<i;
-  if(!valid){status("Configure home Wi-Fi and service API keys");return false;}
+  if(!valid){status("Set home Wi-Fi and service API keys");return false;}
   associationFailures=0;authBlocked.fetch_and(~valid);requests.fetch_or(valid);return true;
 }
 void uploaderTick(bool idle,bool allowAutomatic,bool allowJobPolling) {
