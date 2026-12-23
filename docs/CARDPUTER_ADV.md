@@ -45,7 +45,22 @@ The physical keyboard replaces the Heltec touchscreen:
 
 Settings includes region, credentials, uploads, alert sound, retry SD and power.
 
-**Autostart wardriving** (last Settings row, OFF by default) starts one Wardriver
+### Capture modes
+
+Wardriver has two modes. **Drive** records Wi-Fi, BLE and LoRa. **Static** records
+LoRa only, for long logs from one place where repeated Wi-Fi and BLE add nothing
+to a map. Press **P** on the stopped Wardriver page to switch, or open
+**Settings > Capture modes** to choose the radios of each mode. The page title
+shows the active mode and switched-off radios read `off`. The choice is saved on
+the SD card. Autostart always uses Drive, without changing the saved choice.
+
+The green line shows session time and, approximately, the distinct Wi-Fi
+networks (`nets`) or MeshCore nodes with a received advert (`nodes`).
+
+A BLE device is recorded again only after the receiver moved about 25 m, at most
+every two seconds, or once a minute when standing. Recon is not affected.
+
+**Autostart wardriving** (Settings row, OFF by default) starts one Wardriver
 session after each boot, including a start from Launcher. It needs a working SD
 card and a completed region choice, and does not wait for a GPS fix, so the first
 observations can lack coordinates. It is skipped after a crash or watchdog reset.

@@ -32,7 +32,7 @@ constexpr const char* fields[]={"WiGLE API name","WiGLE API token","WDGWars toke
   "Home Wi-Fi SSID","Home Wi-Fi password","Wardrift API token"};
 constexpr const char* categories[]={"ALL","ALPR","FLOCK","BODYCAM","IBEACON","RING",
   "CAMERAS","DRONES","FIND MY","TRACKERS","GLASSES","ACOUSTIC","SERIAL","RADIO TOOLS","CUSTOM"};
-enum class Page { Home, Drive, Recon, Detail, Settings, Credentials, Edit, Regions, Power, Uploads, MeshSettings, MeshChoice, Messages, AlertSounds };
+enum class Page { Home, Drive, Recon, Detail, Settings, Credentials, Edit, Regions, Power, Uploads, MeshSettings, MeshChoice, Messages, AlertSounds, Capture };
 ui::messages::State messageState;
 bool messageEditor=false;
 Page page=Page::Home, settingsParent=Page::Home;
@@ -215,6 +215,7 @@ void back(const ui::Model& m) {
   if(page==Page::MeshChoice) { show(Page::MeshSettings);focus=meshField;return; }
   if(page==Page::MeshSettings) { show(Page::Settings);focus=6;return; }
   if(page==Page::AlertSounds) { show(Page::Settings);focus=7;return; }
+  if(page==Page::Capture) { show(Page::Settings);focus=9;return; }
   if(page==Page::Power) { show(Page::Settings); return; }
   if(page==Page::Edit) { eraseInput(); show(messageEditor?Page::Messages:Page::Credentials);messageEditor=false;return; }
   if(page==Page::Credentials || page==Page::Uploads) { show(Page::Settings); return; }
@@ -229,13 +230,19 @@ void back(const ui::Model& m) {
 unsigned menuCount(const ui::Model& m) {
   if(page==Page::Messages)return ui::messages::count(messageState,m)+(ui::messages::feed(messageState.screen)?3:0);
   if(page==Page::Home)return 4;
-  if(page==Page::Settings)return 9;
+  if(page==Page::Settings)return 10;
+  if(page==Page::Capture)return 1+3*tunnel::CAPTURE_MODES;
   if(page==Page::AlertSounds)return tunnel::alerts::galleryCount;
   if(page==Page::MeshSettings)return ui::mesh_settings::FieldCount;
   if(page==Page::Credentials)return sizeof(fields)/sizeof(fields[0]);
   if(page==Page::Uploads)return 7;
   if(page==Page::Power)return 2;
   return 0;
+}
+void switchCaptureMode(const ui::Model& m) {
+  auto setup=m.capture;setup.mode=std::uint8_t((setup.mode+1)%tunnel::CAPTURE_MODES);
+  while(!(setup.active()&(1U<<tab)))tab=(tab+1)%3; // Open a tab the new mode records.
+  emit(ui::Action::SaveCapture,tunnel::packCapture(setup));
 }
 void select(const ui::Model& m) {
   if(page==Page::Home) {
@@ -256,7 +263,14 @@ void select(const ui::Model& m) {
     else if(focus==5)show(Page::Power);
     else if(focus==6)show(Page::MeshSettings);
     else if(focus==7)show(Page::AlertSounds);
-    else emit(ui::Action::SaveAutostart,m.autostart?0:1);
+    else if(focus==8)emit(ui::Action::SaveAutostart,m.autostart?0:1);
+    else show(Page::Capture);
+  } else if(page==Page::Capture) {
+    if(!focus)switchCaptureMode(m);
+    else {
+      auto setup=m.capture;setup.sources[(focus-1)/3]^=std::uint8_t(1U<<((focus-1)%3));
+      emit(ui::Action::SaveCapture,tunnel::packCapture(setup));
+    }
   } else if(page==Page::AlertSounds) {
     emit(ui::Action::PreviewTone,int(focus));
   } else if(page==Page::MeshSettings) {
@@ -419,21 +433,30 @@ void drawMessages(const ui::Model& m) {
   footer(s.screen==Screen::Mode?KEY_UP_DOWN " Choose  Enter Open  Esc Stop/Home":KEY_UP_DOWN " Choose  Enter Open  Esc Back");
 }
 void drawTabs(const ui::Model& m) {
-  const uint32_t totals[]={m.wifi,m.ble,m.lora}; const char* names[]={"Wi-Fi","BLE","LoRa"};
+  const uint32_t totals[]={m.wifi,m.ble,m.lora};
   for(unsigned i=0;i<3;++i) {
-    char text[20];snprintf(text,sizeof(text),"%s %lu",names[i],(unsigned long)totals[i]);
+    const bool on=m.capture.active()&(1U<<i);
+    char text[20];
+    if(on)snprintf(text,sizeof(text),"%s %lu",tunnel::sourceNames[i],(unsigned long)totals[i]);
+    else snprintf(text,sizeof(text),"%s off",tunnel::sourceNames[i]);
     const int x=3+int(i)*79;
     gfx().fillRoundRect(x,20,76,13,2,tab==i?CYAN:PANEL);
-    label(text,x+4,23,tab==i?BG:WHITE,12);
+    label(text,x+4,23,tab==i?BG:on?WHITE:MUTED,12);
   }
 }
 void drawDrive(const ui::Model& m) {
   char text[80];
-  header("DRIVE"); drawTabs(m);
-  for(int i=0;i<4;++i)observation(m.recent[tab][i],4,37+i*10,LINE,WHITE,CYAN);
-  if(!m.recent[tab][0][0])label(tab==2&&!m.lora_ready?"LoRa off: check region / Cap":"No observations yet",4,47,MUTED);
+  const bool still=m.capture.mode==tunnel::CAPTURE_STATIC, on=m.capture.active()&(1U<<tab);
+  header(still?"STATIC":"DRIVE"); drawTabs(m);
+  if(on)for(int i=0;i<4;++i)observation(m.recent[tab][i],4,37+i*10,LINE,WHITE,CYAN);
+  if(!on || !m.recent[tab][0][0])label(!on?"Not recorded in this mode (S Setup)":tab==2&&!m.lora_ready?"LoRa off: check region / Cap":"No observations yet",4,47,MUTED);
   gfx().drawFastHLine(3,78,234,PANEL);
-  label(m.phase,4,82,GREEN,18);
+  // Mesh nodes on the LoRa tab or without Wi-Fi, otherwise distinct networks.
+  const bool nodes=tab==2 || !(m.capture.active()&tunnel::SOURCE_WIFI);
+  if(m.saving || m.messages.active)snprintf(text,sizeof(text),"%s",m.phase);
+  else snprintf(text,sizeof(text),"%lu:%02lu  %s %lu",(unsigned long)(m.elapsed_s/3600),(unsigned long)(m.elapsed_s/60%60),
+                nodes?"nodes":"nets",(unsigned long)(nodes?m.nodes:m.networks));
+  label(text,4,82,GREEN,18);
   snprintf(text,sizeof(text),"Drop %lu  Err %lu",(unsigned long)m.drops,(unsigned long)m.errors);
   labelRight(text,234,82,(m.drops||m.errors)?AMBER:MUTED,20);
   if(tab==2) {
@@ -448,9 +471,10 @@ void drawDrive(const ui::Model& m) {
     label(m.utc[0]?text:"Waiting for GNSS time",4,100,MUTED);
   }
   noticeLine(m.notice,m.messages.active?"Chat is running; Space stops it":m.saving?"Saving session to SD":
-             m.running?"Recording to SD":"Not recording; Space starts",m.running?GREEN:MUTED);
+             m.running?still?"Recording to SD / Static mode":"Recording to SD":
+             still?"Not recording; P switches to Drive":"Not recording; P switches to Static",m.running?GREEN:MUTED);
   footer(m.messages.active||m.running?"Space Stop  " KEY_LEFT_RIGHT " Tabs  C Chat  S Setup":
-                                      "Space Start  " KEY_LEFT_RIGHT " Tabs  C Chat  S Setup");
+                                      "Space Start  " KEY_LEFT_RIGHT " Tabs  P Mode  S Setup");
 }
 void drawRecon(const ui::Model& m) {
   char text[80];
@@ -509,8 +533,19 @@ void render(const ui::Model& m) {
     label(text,4,INFO_Y,MUTED);
     char alert[40];snprintf(alert,sizeof(alert),"Alert sound: %s",m.recon_alerts?"ON":"OFF");
     char autostart[40];snprintf(autostart,sizeof(autostart),"Autostart wardriving: %s",m.autostart?"ON":"OFF");
-    const char* names[]={"LoRa region","Connection keys", "Automatic uploads",alert,"Retry SD card","Power / save + sleep","Mesh radio / decode settings","Alert sounds",autostart};
-    drawMenu(names,9); noticeLine(m.notice); footer(KEY_UP_DOWN " Choose  Enter Open  Esc Back");
+    const char* names[]={"LoRa region","Connection keys", "Automatic uploads",alert,"Retry SD card","Power / save + sleep","Mesh radio / decode settings","Alert sounds",autostart,"Capture modes / what to record"};
+    drawMenu(names,10); noticeLine(m.notice); footer(KEY_UP_DOWN " Choose  Enter Open  Esc Back");
+  } else if(page==Page::Capture) {
+    header("CAPTURE");label("What each mode records",4,INFO_Y,CYAN);
+    char lines[1+3*tunnel::CAPTURE_MODES][32];const char* names[1+3*tunnel::CAPTURE_MODES];
+    snprintf(lines[0],sizeof(lines[0]),"Active mode: %s",tunnel::captureModeNames[m.capture.mode]);names[0]=lines[0];
+    for(unsigned i=0;i<3*tunnel::CAPTURE_MODES;++i) {
+      snprintf(lines[i+1],sizeof(lines[0]),"%s / %s: %s",tunnel::captureModeNames[i/3],tunnel::sourceNames[i%3],
+               m.capture.sources[i/3]&(1U<<(i%3))?"ON":"OFF");names[i+1]=lines[i+1];
+    }
+    drawMenu(names,1+3*tunnel::CAPTURE_MODES);
+    noticeLine(m.notice,"Autostart always uses Drive");
+    footer(KEY_UP_DOWN " Choose  Enter Change  Esc Back");
   } else if(page==Page::AlertSounds) {
     header("SOUNDS");label("Choose a sound to preview",4,INFO_Y,CYAN);
     drawMenu(tunnel::alerts::galleryNames,tunnel::alerts::galleryCount);
@@ -679,6 +714,7 @@ void keyboard(const input::KeyEvent& event,const Model& model) {
     }
     else if((page==Page::Home || page==Page::Drive) && (c=='c'||c=='C')) {ui::messages::open(messageState,model);show(Page::Messages);return;}
     else if((page==Page::Home || page==Page::Drive || page==Page::Recon) && (c=='s'||c=='S')) {openSettings();return;}
+    else if(page==Page::Drive && !model.running && !model.messages.active && (c=='p'||c=='P')) {switchCaptureMode(model);dirty=true;return;}
     else if((page==Page::Drive || page==Page::Recon) && c==' ') {
       if(model.recon==(page==Page::Recon))emit(model.messages.active?Action::StopMessages:Action::ToggleSession);dirty=true;return;
     } else if(page==Page::Recon && (c=='m'||c=='M')) {emit(Action::ToggleAlerts,model.recon_alerts?0:1);dirty=true;return;}

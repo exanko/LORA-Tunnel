@@ -5,6 +5,7 @@
 #include <new>
 using QueueHandle_t=int;using SemaphoreHandle_t=int;
 #include "app_types.h"
+#include "capture_sources.h"
 #include "mesh_header.h"
 #include "ble_ad_summary.h"
 #include "version.h"
@@ -13,7 +14,7 @@ namespace board {constexpr char NAME[]="Cardputer ADV + LoRa-1262 U214";}
 namespace tunnel {
 namespace recon {const char* categoryName(Category){return "CUSTOM";}const char* confidenceName(Confidence){return "HIGH";}}
 Counters counters;
-struct ConfigForTest {float frequency=906.875,bandwidth=250;unsigned sf=11,cr=5,preamble=16;bool lna=false;char profile[40]{};} config;
+struct ConfigForTest {float frequency=906.875,bandwidth=250;unsigned sf=11,cr=5,preamble=16;bool lna=false;char profile[40]{};CaptureSetup capture;} config;
 // A 64-bit CI host needs larger bookkeeping slots. Its measured string memory
 // and slot count are normalized below to the proven ESP32 16-byte slot size.
 StaticJsonDocument<sizeof(void*)==4?4096:8192> record;

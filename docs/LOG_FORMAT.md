@@ -25,6 +25,7 @@ joined to a place later. Uploads and exporters ignore this folder.
 | `flushes`, `flush_ms`, `flush_max_ms`, `loop_max_ms` | SD writes, their total and longest time; longest main-loop pass |
 | `lora_ok`, `lora_crc`, `lora_failed`, `lora_error` | Good packets, damaged packets, other failures and the last RadioLib code |
 | `rssi_min`, `rssi_max`, `radio_ok` | Channel level sampled once a second (0 = no sample) and whether the receiver is listening now |
+| `ble_repeats` | BLE advertisements deliberately not recorded again |
 | `gps_fix`, `sats`, `errors_total`, `heap_*` | Current state; errors since boot; free, lowest and largest free internal memory in bytes |
 
 The first line holds firmware, board, scan settings and the ESP-IDF reset
@@ -112,6 +113,16 @@ the exported SSID blank and counts that outcome. It never exports a replacement
 `?` as though it were an observed name. `security` reflects the ESP32 scan
 classification; it is not a complete negotiated-security audit. Preserve these
 limitations when describing recon evidence or exporting names.
+
+## Capture mode and BLE repeats
+
+A Wardriver `session_start` contains `capture`: the `mode` (`drive` or `static`)
+and whether `wifi`, `ble` and `lora` were recorded. A radio that was off says
+nothing about which devices were present. Logs without this field recorded all.
+
+Wardriver BLE records are thinned: one device is written again after about 25 m
+of movement, or after a minute in place. Do not read their number as an
+advertising rate. Earlier logs contain every delivered advertisement.
 
 ## BLE observation
 

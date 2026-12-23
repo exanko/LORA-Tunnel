@@ -61,6 +61,16 @@
         "ble_window_ms": {"type": "integer", "minimum": 500, "maximum": 10000, "default": 2500}
       }
     },
+    "capture": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Radios recorded by a Wardriver session in each mode. At least one must stay on; an empty selection keeps the default. Autostart always uses drive.",
+      "properties": {
+        "mode": {"enum": ["drive", "static"], "default": "drive"},
+        "drive": {"type": "object", "additionalProperties": true, "properties": {"wifi": {"type": "boolean"}, "ble": {"type": "boolean"}, "lora": {"type": "boolean"}}},
+        "static": {"type": "object", "additionalProperties": true, "properties": {"wifi": {"type": "boolean"}, "ble": {"type": "boolean"}, "lora": {"type": "boolean"}}}
+      }
+    },
     "recon": {
       "type": "object",
       "additionalProperties": true,

@@ -3,6 +3,7 @@
 #include <cstddef>
 #include "keyboard_input.h"
 #include "messaging_ui.h"
+#include "capture_sources.h"
 
 namespace ui {
 struct Model {
@@ -10,6 +11,8 @@ struct Model {
   bool messages_transitioning=false, saving=false;
   // Status icons: valid sentences without a fix; SD mounted but records lost.
   bool gps_data=false, storage_trouble=false;
+  tunnel::CaptureSetup capture;
+  uint32_t elapsed_s=0, networks=0, nodes=0; // Session time, distinct networks and mesh nodes.
   char last_channel_text[64]{};
   bool running = false, recon = false, sd = false, gps = false, lora_ready = false;
   uint32_t wifi = 0, ble = 0, lora = 0, drops = 0, errors = 0, nmea_chars = 0;
@@ -38,7 +41,7 @@ struct Model {
 enum class Action { ToggleSession, ToggleMode, SaveCredential, RetryStorage, ToggleAlerts, SaveRegion, Shutdown, ToggleAutoUpload, UploadNow, CancelUpload, SaveLoRaMode,
   SaveMeshtasticPreset, SaveMeshtasticSlot, SaveMeshCoreProfile, SaveLoRaDwell, SavePublicDecode,
   StartMessages, StopMessages, ToggleMessageTx, SendMessage, AnnounceIdentity,
-  TrustContact, ForgetContact, SaveMessagingSetting, StopCapture, PreviewTone, SaveAutostart };
+  TrustContact, ForgetContact, SaveMessagingSetting, StopCapture, PreviewTone, SaveAutostart, SaveCapture };
 // Messaging fields: StartMessages=1 Meshtastic/2 MeshCore; ToggleMessageTx=0/1;
 // SendMessage=-1 channel or 0..7 contact, at most 120 text bytes. Trust/Forget
 // include the displayed 64-hex public key so the handler can reject a stale slot.

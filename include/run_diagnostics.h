@@ -15,6 +15,7 @@ struct Stats { // Every field covers the time since the previous row.
   std::atomic<std::uint32_t> ingress_peak{0}, writer_peak{0}, loop_max_ms{0};
   std::atomic<std::uint32_t> flushes{0}, flush_ms{0}, flush_max_ms{0};
   std::atomic<std::uint32_t> lora_ok{0}, lora_crc{0}, lora_failed{0};
+  std::atomic<std::uint32_t> ble_repeats{0}; // Seen again nearby, deliberately not recorded.
   std::atomic<std::int32_t> lora_error{0}, rssi_min{NO_RSSI}, rssi_max{NO_RSSI};
   std::atomic<bool> radio_ok{false}; // Current state, not reset by a row.
 };
@@ -38,7 +39,7 @@ struct Context {
 };
 constexpr char COLUMNS[]="monotonic_ms,utc,wifi,ble,lora,drop_wifi,drop_ble,drop_lora,ingress_peak,writer_peak,"
   "flushes,flush_ms,flush_max_ms,loop_max_ms,lora_ok,lora_crc,lora_failed,lora_error,rssi_min,rssi_max,radio_ok,"
-  "gps_fix,sats,errors_total,heap_free,heap_min,heap_block\n";
+  "gps_fix,sats,errors_total,heap_free,heap_min,heap_block,ble_repeats\n";
 // Returns the row length, or 0 if it does not fit. Consumes the interval.
 inline std::size_t row(char* out,std::size_t size,const Context& c) {
   auto& s=stats();
@@ -46,12 +47,12 @@ inline std::size_t row(char* out,std::size_t size,const Context& c) {
   unsigned long w[3],d[3];
   for(unsigned i=0;i<3;++i) {w[i]=take(s.written[i]);d[i]=take(s.dropped[i]);}
   const unsigned long in=take(s.ingress_peak),queue=take(s.writer_peak),flushes=take(s.flushes),total=take(s.flush_ms),
-    longest=take(s.flush_max_ms),loop=take(s.loop_max_ms),ok=take(s.lora_ok),crc=take(s.lora_crc),failed=take(s.lora_failed);
+    longest=take(s.flush_max_ms),loop=take(s.loop_max_ms),ok=take(s.lora_ok),crc=take(s.lora_crc),failed=take(s.lora_failed),repeats=take(s.ble_repeats);
   const int error=int(s.lora_error.exchange(0)),low=int(s.rssi_min.exchange(NO_RSSI)),high=int(s.rssi_max.exchange(NO_RSSI));
-  const int length=std::snprintf(out,size,"%llu,%s,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%d,%d,%d,%d,%d,%u,%lu,%lu,%lu,%lu\n",
+  const int length=std::snprintf(out,size,"%llu,%s,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%d,%d,%d,%d,%d,%u,%lu,%lu,%lu,%lu,%lu\n",
     static_cast<unsigned long long>(c.mono_ms),c.utc,w[0],w[1],w[2],d[0],d[1],d[2],in,queue,flushes,total,longest,loop,
     ok,crc,failed,error,low,high,int(s.radio_ok.load()),int(c.fix),c.satellites,static_cast<unsigned long>(c.errors),
-    static_cast<unsigned long>(c.heap_free),static_cast<unsigned long>(c.heap_min),static_cast<unsigned long>(c.heap_block));
+    static_cast<unsigned long>(c.heap_free),static_cast<unsigned long>(c.heap_min),static_cast<unsigned long>(c.heap_block),repeats);
   return length>0 && std::size_t(length)<size?std::size_t(length):0;
 }
 // File side, writer task only. Failures close only the diagnostics file; they

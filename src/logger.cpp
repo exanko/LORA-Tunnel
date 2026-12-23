@@ -193,6 +193,11 @@ void serialize(const Observation& event) {
     record["type"]=event.kind==Kind::Start?"session_start":"session_end";
     record["firmware"]=TUNNEL_VERSION;
     record["board"]=board::NAME;
+    if(event.kind==Kind::Start && event.mode==CaptureMode::Wardriver) {
+      auto capture=record.createNestedObject("capture");
+      capture["mode"]=captureModeKeys[config.capture.mode];
+      for(unsigned i=0;i<3;++i)capture[sourceKeys[i]]=bool(config.capture.active()&(1U<<i));
+    }
     record["counts"]["ingress_drops"]=counters.ingress_drops.load();
     record["counts"]["log_drops"]=counters.log_drops.load();
     record["counts"]["storage_errors"]=counters.storage_errors.load();

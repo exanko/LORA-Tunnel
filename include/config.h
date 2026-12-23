@@ -4,6 +4,7 @@
 #include "lora_profiles.h"
 #include "mesh_decode.h"
 #include "messaging_config.h"
+#include "capture_sources.h"
 
 namespace tunnel {
 struct Config {
@@ -12,6 +13,7 @@ struct Config {
   bool lora_enabled = false, lna = false, buzzer = true;
   bool buttons_enabled = true;
   bool autostart_wardriving = false; // Opt-in; a fresh card never records by itself.
+  CaptureSetup capture;
   bool auto_wigle = false, auto_wardrift = false, auto_wdgwars = false;
   uint8_t recon_display_min = 1, recon_alert_min = 2;
   uint16_t recon_categories = kAllReconCategories;
@@ -54,6 +56,7 @@ bool saveCredential(int field, const char* value);
 // Service order: WiGLE, Wardrift, WDGWars. Caller owns SPI, capture/upload idle.
 bool saveAutoUpload(int service, bool enabled);
 bool saveAutostart(bool enabled);
+bool saveCaptureSetup(const CaptureSetup& setup);
 bool saveLoRaMode(uint8_t mode);
 bool saveMeshtasticPreset(const char* code);
 bool saveMeshtasticSlot(uint16_t slot);

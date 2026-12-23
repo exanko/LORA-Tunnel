@@ -31,6 +31,11 @@
     "wifi_dwell_ms": 120,
     "ble_window_ms": 2500
   },
+  "capture": {
+    "mode": "drive",
+    "drive": {"wifi": true, "ble": true, "lora": true},
+    "static": {"wifi": false, "ble": false, "lora": true}
+  },
   "ui": {
     "buttons_enabled": true,
     "autostart_wardriving": false

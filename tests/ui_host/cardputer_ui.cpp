@@ -162,7 +162,8 @@ int main(int argc,char** argv) {
   strcpy(model.recent[1][0],"Example beacon -60dBm x3");strcpy(model.recent[2][0],"[MC] 12ab34cd -93dBm x7");
   std::strcpy(model.gps_detail,"GPS FIX / 9 satellites used");std::strcpy(model.utc,"2026-12-23T14:39:00Z");
   std::strcpy(model.lora_detail,"Locked / decoded 5 / other 12");
-  capture(output,"wardriver",model);
+  model.elapsed_s=2537;model.networks=312;model.nodes=8;
+  capture(output,"wardriver",model);expect(screenHas("0:42  nets 312")&&!screenHas("BLE WINDOW"),"session time and networks replace the scan phase");
   expect(screenHas("x1204")&&screenHas("-53dBm"),"a long name never hides signal and count");
   expect(iconInk(143)==GREEN&&iconInk(155)==GREEN&&iconInk(168)==GREEN,"SD, GPS and recording icons are green");
   model.gps=false;model.gps_data=true;model.storage_trouble=true;model.saving=true;capture(output,"wardriver-between",model);
@@ -305,6 +306,21 @@ int main(int argc,char** argv) {
   expect(sent.back().action==ui::Action::SaveAutostart && sent.back().field==1,"autostart row requests ON");
   model.autostart=true;key(input::KeyCode::Select,model);expect(sent.back().field==0,"autostart row requests OFF");
   model.autostart=false;
+  show(Page::Settings);focus=9;key(input::KeyCode::Select,model);expect(page==Page::Capture,"capture modes open from Settings");
+  capture(output,"capture-modes",model);expect(screenHas("Active mode: Drive")&&screenHas("Drive / LoRa: ON"),"capture page shows the setup");
+  key(input::KeyCode::Select,model);expect(sent.back().action==ui::Action::SaveCapture&&tunnel::unpackCapture(sent.back().field).mode==tunnel::CAPTURE_STATIC,"first row switches the mode");
+  focus=2;key(input::KeyCode::Select,model);expect(tunnel::unpackCapture(sent.back().field).sources[0]==(tunnel::SOURCE_WIFI|tunnel::SOURCE_LORA),"a row toggles one source");
+  focus=6;capture(output,"capture-modes-more",model);expect(screenHas("Static / LoRa: ON"),"static sources are listed");
+  key(input::KeyCode::Back,model);expect(page==Page::Settings&&focus==9,"Esc returns to the same Settings row");
+  {
+    const auto keep=model;model.running=model.saving=model.recon=false;model.notice[0]=0;show(Page::Drive);tab=0;
+    textKey('p',model);expect(sent.back().action==ui::Action::SaveCapture,"P switches the mode while stopped");expect(tab==2,"switching to Static opens the LoRa tab");tab=0;capture(output,"drive-ready",model);
+    model.capture.mode=tunnel::CAPTURE_STATIC;capture(output,"static-ready",model);
+    expect(screenHas("STATIC")&&screenHas("Wi-Fi off")&&screenHas("Not recorded in this mode"),"disabled sources are visible");
+    model.running=true;model.elapsed_s=36120;model.nodes=123;tab=2;capture(output,"static",model);expect(screenHas("10:02  nodes 123"),"static mode counts mesh nodes");
+    const auto count=sent.size();textKey('p',model);expect(sent.size()==count,"P does nothing while recording");
+    model=keep;show(Page::Settings);
+  }
   show(Page::Settings);focus=7;key(input::KeyCode::Select,model);
   bool gaugeAtRight=false;
   for(const auto& c:hw::display().commands)if(c.text=="~81%" && c.x>=WIDTH-40 && c.y<20)gaugeAtRight=true;

@@ -1,6 +1,7 @@
 #include "scanners.h"
 #include "messaging.h"
 #include "messaging_airtime.h"
+#include "repeat_filter.h"
 #include "utc_seconds.h"
 #include "app_types.h"
 #include "board_config.h"
@@ -308,6 +309,7 @@ void serviceRadioTransition() {
   if(!ok) { ++counters.radio_errors; radioOK=false; }
   if(!ok || !receive) hw::setLoRaFrontend(false);
 }
+RepeatFilter<64> bleRepeats; // NimBLE callback task only.
 class BleCallbacks final: public NimBLEScanCallbacks {
   void onResult(const NimBLEAdvertisedDevice* device) override {
     if(!bleScratch || !capturing.load(std::memory_order_relaxed)) return;
@@ -337,6 +339,16 @@ class BleCallbacks final: public NimBLEScanCallbacks {
         if(event.raw[p+1]==0x09) break;
       }
       p+=n+1;
+    }
+    if(event.mode==CaptureMode::Wardriver) {
+      static uint32_t filtered=0;
+      if(filtered!=event.session) {filtered=event.session;bleRepeats.reset();}
+      // Named and unnamed advertisements of one device are kept separately.
+      const uint8_t kind[]={event.address_type,uint8_t(event.name[0]!=0)};
+      const Fix gps=currentFix();
+      if(!bleRepeats.admit(fnv1a(kind,sizeof(kind),fnv1a(address,6)),millis(),gps.valid,gps.lat,gps.lon)) {
+        ++diagnostics::stats().ble_repeats;return;
+      }
     }
     submit(event);
   }
@@ -453,6 +465,9 @@ void startReconWifi() {
   }
   phase=Phase::ReconWifi; phaseAt=reconHopAt=millis();
 }
+// Wardriver only. Fixed when a session starts; Recon always uses both scans.
+std::atomic<uint8_t> activeSources{SOURCE_ALL};
+bool sourceActive(uint8_t source) { return activeSources.load(std::memory_order_relaxed)&source; }
 void startBle() {
   phase=Phase::Ble; phaseAt=millis();
   if(!bleScanner || !bleScanner->start(config.ble_window_ms,false,true)) {
@@ -484,6 +499,11 @@ void startWifi() {
   const esp_err_t result=esp_wifi_scan_start(&settings,false);
   if(result==ESP_OK) { phase=Phase::Wifi; phaseAt=millis(); }
   else { ++counters.radio_errors; phase=Phase::Guard; phaseAt=millis(); }
+}
+void startWardriveScan() {
+  if(sourceActive(SOURCE_WIFI)) startWifi();
+  else if(sourceActive(SOURCE_BLE)) startBle();
+  else phase=Phase::Idle; // LoRa has its own radio and needs no turn here.
 }
 void collectWifi() {
   wifiResultCount=wifiResultNext=0;
@@ -530,7 +550,11 @@ void serviceWifiResults() {
     strlcpy(event.security,auth(ap.authmode),sizeof(event.security));
     submit(event);
   }
-  if(wifiResultNext==wifiResultCount) { ++counters.scan_cycles; startBle(); }
+  if(wifiResultNext==wifiResultCount) {
+    ++counters.scan_cycles;
+    if(sourceActive(SOURCE_BLE)) startBle();
+    else { phase=Phase::Guard; phaseAt=millis(); }
+  }
 }
 // Caller owns the radio bus. Also used after standby at a profile boundary to
 // preserve a packet that completed between the pre-hop check and standby.
@@ -986,11 +1010,12 @@ void scannersStart() {
   radioStatus.received[0]=radioStatus.received[1]=0;
   radioStatus.switches=radioStatus.hop_deferrals=radioStatus.hop_timeouts=radioStatus.hop_interruptions=0;
   hopDeferred=false;
-  if(wardriver) startWifi(); else startReconWifi();
+  activeSources=config.capture.active();
+  if(wardriver) startWardriveScan(); else startReconWifi();
   radioIRQ=false;
   hw::setLoRaFrontend(false);
   radioPending=!radioInitialized ? RadioTransition::None :
-      radioOK && wardriver ? RadioTransition::Receive : RadioTransition::Standby;
+      radioOK && wardriver && sourceActive(SOURCE_LORA) ? RadioTransition::Receive : RadioTransition::Standby;
   serviceRadioTransition();
 }
 void scannersStop() {
@@ -1086,7 +1111,7 @@ void scannersTick() {
     // Explicit stop/guard ensures the scheduler does not start Wi-Fi over BLE.
     bleScanner->stop(); phase=Phase::Guard; phaseAt=millis();
   } else if(phase==Phase::Guard && millis()-phaseAt>=100) {
-    if(captureMode.load(std::memory_order_relaxed)==CaptureMode::Recon) startReconWifi(); else startWifi();
+    if(captureMode.load(std::memory_order_relaxed)==CaptureMode::Recon) startReconWifi(); else startWardriveScan();
   }
 }
 const char* scanPhase() {

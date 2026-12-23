@@ -4,6 +4,7 @@
 #include <cstring>
 #include <new>
 #include "app_types.h"
+#include "repeat_filter.h"
 using namespace tunnel;
 namespace tunnel { QueueHandle_t captureQueue=nullptr; }
 namespace {
@@ -94,18 +95,33 @@ int main(){
   auto& s=diagnostics::stats();char line[384];diagnostics::Context c;c.mono_ms=~0ULL;c.utc="2026-12-23T14:45:29Z";c.fix=true;
   c.satellites=c.errors=c.heap_free=c.heap_min=c.heap_block=~0U;
   diagnostics::row(line,sizeof(line),c);
-  s.written[1]=7;diagnostics::dropped(2);diagnostics::dropped(9);diagnostics::noise(-101);diagnostics::noise(-88);diagnostics::noise(0);
+  s.written[1]=7;diagnostics::dropped(2);diagnostics::dropped(9);diagnostics::noise(-101);diagnostics::noise(-88);diagnostics::noise(0);s.ble_repeats=3;
   diagnostics::loraFailure(-7,true);diagnostics::loraFailure(-5,false);s.radio_ok=true;
   c=diagnostics::Context{};c.mono_ms=1000;c.utc="2026-12-23T14:45:29Z";c.fix=true;c.satellites=9;
-  expect(diagnostics::row(line,sizeof(line),c)>0 && !std::strcmp(line,"1000,2026-12-23T14:45:29Z,0,7,0,0,0,1,0,0,0,0,0,0,0,1,1,-5,-101,-88,1,1,9,0,0,0,0\n"),"diagnostic row reports the interval");
+  expect(diagnostics::row(line,sizeof(line),c)>0 && !std::strcmp(line,"1000,2026-12-23T14:45:29Z,0,7,0,0,0,1,0,0,0,0,0,0,0,1,1,-5,-101,-88,1,1,9,0,0,0,0,3\n"),"diagnostic row reports the interval");
   unsigned commas=0,columns=0;for(const char* p=line;*p;++p)commas+=*p==',';for(const char* p=diagnostics::COLUMNS;*p;++p)columns+=*p==',';
   expect(commas==columns,"every value has a column");
   diagnostics::row(line,sizeof(line),c);expect(std::strstr(line,"Z,0,0,0,0,0,0,")&&std::strstr(line,",0,0,0,1,1,9,"),"a row consumes its interval but keeps the radio state");
   for(auto& v:s.written)v=~0U;for(auto& v:s.dropped)v=~0U;
-  for(auto* v:{&s.ingress_peak,&s.writer_peak,&s.loop_max_ms,&s.flushes,&s.flush_ms,&s.flush_max_ms,&s.lora_ok,&s.lora_crc,&s.lora_failed})*v=~0U;
+  for(auto* v:{&s.ingress_peak,&s.writer_peak,&s.loop_max_ms,&s.flushes,&s.flush_ms,&s.flush_max_ms,&s.lora_ok,&s.lora_crc,&s.lora_failed,&s.ble_repeats})*v=~0U;
   s.lora_error=s.rssi_min=s.rssi_max=INT32_MIN;c.mono_ms=~0ULL;c.satellites=c.errors=c.heap_free=c.heap_min=c.heap_block=~0U;
   expect(diagnostics::row(line,sizeof(line),c)>0,"the longest possible row fits the writer buffer");
   expect(diagnostics::row(line,20,c)==0,"a row that does not fit is never written in part");
+ }
+ {
+  RepeatFilter<2> f;const double lat=50,lon=14,step=0.0003; // about 33 m north
+  expect(f.admit(1,1000,true,lat,lon),"a new device is always recorded");
+  expect(!f.admit(1,1500,true,lat+step,lon),"a burst is one record even while moving");
+  expect(!f.admit(1,9000,true,lat+0.0001,lon),"nearby repeats are skipped");
+  expect(f.admit(1,9100,true,lat+step,lon),"another place is recorded");
+  expect(!f.admit(1,69000,true,lat+step,lon)&&f.admit(1,69100,true,lat+step,lon),"a standing device is confirmed once a minute");
+  expect(!f.admit(1,75000,false,0,0),"a lost fix does not count as movement");
+  expect(f.admit(2,80000,false,0,0)&&!f.admit(2,83000,false,0,0)&&f.admit(2,83100,true,lat,lon),"the first fix gives an unplaced device a position");
+  expect(f.admit(3,84000,true,lat,lon)&&!f.admit(2,84500,true,lat,lon)&&f.admit(1,85000,true,lat+step,lon),"a full table forgets the longest unseen device");
+  f.reset();expect(f.admit(2,85100,true,lat,lon),"a new session starts empty");
+  RepeatFilter<2> wrap;expect(wrap.admit(1,UINT32_MAX-500,true,lat,lon)&&!wrap.admit(1,500,true,lat+step,lon)&&wrap.admit(1,2000,true,lat+step,lon),"millis wrap is harmless");
+  DistinctCounter<16384> d;for(unsigned pass=0;pass<2;++pass)for(uint32_t i=0;i<1000;++i)d.add(fnv1a(&i,4));
+  expect(d.count()<=1000&&d.count()>=980,"distinct count is close and ignores repeats");d.reset();expect(!d.count(),"count resets");
  }
  std::printf("%u capture queue checks passed; ingress=%zu writer=%zu saving=4480 bytes; 12 ingress slots preserved\n",checks,sizeof(CaptureObservation),sizeof(Observation));
 }

@@ -46,8 +46,9 @@ void open(uint32_t session) {
   if(!file) return;
   row(line,sizeof(line),Context{}); // Discard counts from before this session.
   sampledAt=millis();
-  const int length=snprintf(line,sizeof(line),"# firmware=%s board=%s reset_reason=%d wifi_dwell_ms=%lu ble_window_ms=%lu\n",
-    TUNNEL_VERSION,board::NAME,int(esp_reset_reason()),(unsigned long)config.wifi_dwell_ms,(unsigned long)config.ble_window_ms);
+  const int length=snprintf(line,sizeof(line),"# firmware=%s board=%s reset_reason=%d wifi_dwell_ms=%lu ble_window_ms=%lu mode=%s sources=%u\n",
+    TUNNEL_VERSION,board::NAME,int(esp_reset_reason()),(unsigned long)config.wifi_dwell_ms,(unsigned long)config.ble_window_ms,
+    captureModeKeys[config.capture.mode],unsigned(config.capture.active()));
   if(length>0 && size_t(length)<sizeof(line)) write(line,size_t(length));
   write(COLUMNS,sizeof(COLUMNS)-1);
 }

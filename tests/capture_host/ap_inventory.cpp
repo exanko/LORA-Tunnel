@@ -24,6 +24,10 @@ int esp_wifi_scan_get_ap_record(wifi_ap_record_t* out){if(popped==count || (fail
 void esp_wifi_clear_ap_list(){++clears;}
 void startBle(){++bleStarts;}
 void hostSubmit(CaptureObservation& event){if(submitted>=64)std::abort();delivered[submitted++]=event;}
+bool bleOn=true;enum class Phase{WifiResults,Guard};Phase phase=Phase::WifiResults;uint32_t phaseAt=0;
+uint32_t millis(){return 77;}
+bool sourceActive(uint8_t){return bleOn;}
+constexpr uint8_t SOURCE_BLE=2;
 unsigned ingressSpace=12;
 unsigned uxQueueSpacesAvailable(QueueHandle_t){return ingressSpace;}
 #include "ap_actual.inc"
@@ -43,6 +47,7 @@ int main(){
  ingressSpace=12;for(unsigned batch=0;batch<16;++batch)serviceWifiResults();expect(submitted==64 && bleStarts==1 && counters.ingress_drops==0,"all delayed scan results arrive");
  reset(64);failPop=17;collectWifi();expect(wifiResultCount==0 && popped==16 && clears==1 && counters.radio_errors==1,"partial API failure exposes no partial inventory and clears remainder");
  reset(64);failCount=true;collectWifi();expect(wifiResultCount==0 && popped==0 && clears==1 && counters.radio_errors==1,"count failure clears SDK list and reports error");
+ reset(4);bleOn=false;collectWifi();serviceWifiResults();expect(submitted==4 && bleStarts==0 && phase==Phase::Guard && phaseAt==77,"without BLE the next Wi-Fi scan follows the guard");bleOn=true;
  reset(0);collectWifi();expect(wifiResultCount==0 && popped==0 && clears==1,"empty scan clears SDK list");
  std::printf("%u AP inventory checks passed;64 records and4-delivery budget preserved; saving=2816 bytes\n",checks);
 }

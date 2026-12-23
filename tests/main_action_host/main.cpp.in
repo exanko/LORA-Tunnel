@@ -16,7 +16,10 @@ bool captureStorageFailed=false,quietActive=false;
 std::atomic<bool> capturing{false};
 uint32_t shutdownErrors=0,shutdownDrops=0,shutdownAt=0;
 struct {std::atomic<uint32_t> storage_errors{0},log_drops{0};} counters;
-struct {char region[12]="US";bool buzzer=true,lora_enabled=true;int messages=0;} config;
+struct {char region[12]="US";bool buzzer=true,lora_enabled=true;int messages=0;CaptureSetup capture;} config;
+uint32_t sessionAt=0;
+struct {void reset(){}} sessionNetworks,sessionNodes;
+
 void previewTone(int) {}
 struct {void setEnabled(bool){}} alertPlayer;
 const int pdTRUE=1,portMAX_DELAY=0;
@@ -42,6 +45,7 @@ struct {void reset(){}} alertHistory;
 bool alertHistoryNotice=false;
 bool loggerIdle(){return writerIdle;}
 bool uploaderBusy(){return false;}
+bool loraReady(){return true;}
 bool storageReady(){return storageOk;}
 bool scannersMessagesCancelTx(){return cancelOk;}
 bool scannersMessagesEnd(){return radioStopOk;}
@@ -72,6 +76,8 @@ bool saveAutoUpload(int,bool){return saveOk;}
 int savedMode=-1;
 std::string savedPreset;
 int savedAutostart=-1;
+unsigned captureSaves=0;
+bool saveCaptureSetup(const CaptureSetup& setup){++captureSaves;if(saveOk)config.capture=setup;return saveOk;}
 bool saveAutostart(bool enabled){savedAutostart=enabled;return saveOk;}
 bool autostartPending=false,regionChosen=true,gnssBusy=false;
 bool regionSelectionMade(){return regionChosen;}
@@ -224,6 +230,12 @@ int main(){
     expect(!capturing&&!autostartPending&&notice("Startup diagnostic"),"blocked autostart gives up and keeps the startup diagnostic");
   }
   storageOk=regionChosen=ready=true;model.recon=false;
+  CaptureSetup still;still.mode=CAPTURE_STATIC;model.notice[0]=0;
+  execute(ui::Action::SaveCapture,packCapture(still));expect(captureSaves==1&&config.capture==still&&!model.notice[0]&&!capturing,"capture mode saves without starting capture");
+  still.sources[1]=0;execute(ui::Action::SaveCapture,packCapture(still));expect(captureSaves==1&&notice("Keep at least one source on"),"a mode that records nothing is refused");
+  still.sources[1]=SOURCE_LORA;saveOk=false;still.mode=CAPTURE_DRIVE;execute(ui::Action::SaveCapture,packCapture(still));
+  expect(config.capture.mode==CAPTURE_STATIC&&notice("Capture mode save failed"),"failed save keeps the live mode");saveOk=true;
+  execute(ui::Action::SaveCapture,packCapture(still));expect(config.capture.mode==CAPTURE_DRIVE,"mode switches back");
   requestSession();expect(capturing,"capture runs before the delayed stop check");
   const auto marked=stopMarkers;captureWaiting=3;requestSession();completeStopForTest();
   expect(stopping&&stopMarkers==marked,"stop marker waits for records still queued for the writer");

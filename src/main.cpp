@@ -22,6 +22,7 @@
 #include "messaging_airtime.h"
 #include "utc_seconds.h"
 #include "local_clock.h"
+#include "repeat_filter.h"
 
 using namespace tunnel;
 namespace {
@@ -51,6 +52,9 @@ bool quietActive=false,quietRadios=false,quietDisplay=false;
 esp_timer_handle_t quietTimer=nullptr;
 uint32_t totals[3]{},lastAlert=0,reconTotal=0;
 uint32_t meshDecoded=0,meshUnknown=0;
+uint32_t sessionAt=0; // Counts for the Wardriver status line, current session only.
+DistinctCounter<16384> sessionNetworks;
+DistinctCounter<4096> sessionNodes;
 alerts::Scheduler alertPlayer(hw::alertTone);
 bool previewingTone=false;
 alerts::AlertHistory alertHistory;
@@ -214,6 +218,7 @@ void consume(Observation& event) {
   const unsigned type=unsigned(event.kind);
   if(type>2) return;
   ++totals[type];
+  if(event.kind==Kind::Wifi && !event.wifi_frame)sessionNetworks.add(fnv1a(event.address,strlen(event.address)));
   bool alertAllowed=true;
   if(event.kind==Kind::Lora) {
     new (&event.mesh_data) mesh::Result{};
@@ -224,6 +229,8 @@ void consume(Observation& event) {
       mesh::decodeMeshCore(event.raw,event.length,mesh::platformCrypto(),event.mesh_data,
                            config.meshcore_keys,config.meshcore_key_count,config.decode_public);
     if(event.mesh_data.status==mesh::Status::Decoded && event.mesh_data.authentication!=mesh::Authentication::Failed)++meshDecoded; else ++meshUnknown;
+    if(event.mesh_data.protocol==mesh::Protocol::MeshCore && event.mesh_data.has_node && event.mesh_data.authentication!=mesh::Authentication::Failed)
+      sessionNodes.add(fnv1a(event.mesh_data.public_key,32));
     strlcpy(event.name,event.mesh_data.name[0]?event.mesh_data.name:event.mesh_data.short_name,sizeof(event.name));
   }
   if(event.mode==CaptureMode::Recon) {
@@ -348,6 +355,9 @@ void requestSession() {
   if(gnssControlPending()) { strlcpy(model.notice,"GPS restarting; try again shortly",sizeof(model.notice)); return; }
   // Missing card is recoverable: require mount before recording a session.
   if(!storageReady()) { strlcpy(model.notice,"Insert SD, then Setup > Retry SD",sizeof(model.notice)); return; }
+  if(!model.recon && config.capture.active()==SOURCE_LORA && !loraReady()) {
+    strlcpy(model.notice,"LoRa only, but LoRa is not ready",sizeof(model.notice)); return;
+  }
   uint32_t id=esp_random(); if(!id) id=1;
   sessionId=id;
   const CaptureMode mode=model.recon?CaptureMode::Recon:CaptureMode::Wardriver;
@@ -355,6 +365,7 @@ void requestSession() {
   captureStorageFailed=false;
   memset(totals,0,sizeof(totals));
   meshDecoded=meshUnknown=0;
+  sessionAt=millis();sessionNetworks.reset();sessionNodes.reset();
   reconTotal=0;
   model.last_channel_text[0]=0;
   for(auto& summary:summaries) summary=Summary{};
@@ -490,6 +501,19 @@ void performActions() {
       config.buzzer=action.field==1;
       if(!config.buzzer)alertPlayer.setEnabled(false);
       break;
+    case ui::Action::SaveCapture:
+      if(messageOwner!=MessageOwner::Off || capturing || stopping || !loggerIdle() || uploaderBusy()) strlcpy(model.notice,"Stop capture/Messages before change",sizeof(model.notice));
+      else if(!unpackCapture(action.field).valid()) strlcpy(model.notice,"Keep at least one source on",sizeof(model.notice));
+      else if(!storageReady()) strlcpy(model.notice,"No SD: capture mode not saved",sizeof(model.notice));
+      else {
+        const CaptureSetup setup=unpackCapture(action.field);
+        xSemaphoreTake(busMutex,portMAX_DELAY);
+        const bool ok=saveCaptureSetup(setup);
+        xSemaphoreGive(busMutex);
+        if(ok) model.notice[0]=0;
+        else strlcpy(model.notice,"Capture mode save failed",sizeof(model.notice));
+      }
+      break;
     case ui::Action::SaveAutostart:
       if(messageOwner!=MessageOwner::Off || capturing || stopping || !loggerIdle() || uploaderBusy()) strlcpy(model.notice,"Stop capture/Messages before changing",sizeof(model.notice));
       else if(!storageReady()) strlcpy(model.notice,"No SD: autostart setting not saved",sizeof(model.notice));
@@ -598,6 +622,9 @@ void refreshModel() {
   model.drops=counters.ingress_drops+counters.log_drops;
   model.errors=counters.storage_errors+counters.radio_errors+counters.malformed;
   model.nmea_chars=gnssCharacters();
+  model.capture=config.capture;
+  if(capturing.load())model.elapsed_s=(millis()-sessionAt)/1000;
+  model.networks=sessionNetworks.count();model.nodes=sessionNodes.count();
   model.autostart=config.autostart_wardriving;
   model.buttons_enabled=config.buttons_enabled; model.recon_alerts=config.buzzer;
   model.auto_wigle=config.auto_wigle; model.auto_wardrift=config.auto_wardrift; model.auto_wdgwars=config.auto_wdgwars;
@@ -912,7 +939,10 @@ void setup() {
     const auto reason=esp_reset_reason();
     if(reason==ESP_RST_PANIC || reason==ESP_RST_INT_WDT || reason==ESP_RST_TASK_WDT || reason==ESP_RST_WDT)
       strlcpy(model.notice,"Autostart skipped after a crash",sizeof(model.notice));
-    else autostartPending=true;
+    else {
+      autostartPending=true;
+      config.capture.mode=CAPTURE_DRIVE; // This start only; the saved mode is unchanged.
+    }
   }
   Serial.printf("LORA Tunnel %s | flash %u | PSRAM %u | touch %s | SD %s\n",TUNNEL_VERSION,ESP.getFlashChipSize(),ESP.getPsramSize(),hw::touchPresent()?"OK":"missing",storageReady()?"OK":"missing");
   Serial.printf("Init display=%d writer=%d scanner=%d ready=%d free_heap=%u\n",displayOK,writerOK,scannerOK,ready,ESP.getFreeHeap());

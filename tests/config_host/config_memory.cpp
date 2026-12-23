@@ -85,6 +85,18 @@ void meshSettingsChecks(){
   };
   expect(!saveAutostart(false)&&config.autostart_wardriving,"stale readback rejects autostart save");released();
   host::fileHooks().afterFlush=nullptr;
+  {
+    expect(config.capture==CaptureSetup{}&&config.capture.active()==SOURCE_ALL,"capture defaults to Drive with everything");
+    CaptureSetup setup;setup.mode=CAPTURE_STATIC;setup.sources[0]=SOURCE_WIFI|SOURCE_LORA;
+    expect(saveCaptureSetup(setup)&&config.capture==setup,"capture setup saves");released();
+    config.capture=CaptureSetup{};expect(loadConfig()&&config.capture==setup&&config.capture.active()==SOURCE_LORA,"capture setup survives restart");released();
+    host::failWritePath="config.tmp";expect(!saveCaptureSetup(CaptureSetup{})&&config.capture==setup,"failed capture save keeps the live setup");released();host::failWritePath.clear();
+    setup.sources[1]=0;expect(!saveCaptureSetup(setup),"an empty mode is never written");released();
+    expect(saveAutostart(false)&&loadConfig()&&config.capture.mode==CAPTURE_STATIC,"other settings keep the capture setup");released();
+    ArduinoJson::StaticJsonDocument<512> odd;deserializeJson(odd,R"({"capture":{"mode":"x","drive":{"wifi":false,"ble":false,"lora":false},"static":{"wifi":true,"ble":"yes"}}})");
+    const auto parsed=parseCaptureSetup(odd.as<JsonVariantConst>());
+    expect(parsed.mode==CAPTURE_DRIVE&&parsed.sources[0]==SOURCE_ALL&&parsed.sources[1]==(SOURCE_WIFI|SOURCE_LORA),"unusable capture values fall back to defaults");
+  }
   assertPreserved();
   const auto before=host::files[primary];
   uint8_t live[sizeof(config)];std::memcpy(live,&config,sizeof(config));

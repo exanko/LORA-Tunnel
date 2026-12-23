@@ -2,6 +2,7 @@
 #include <atomic>
 #include <iostream>
 #include <new>
+#include "capture_sources.h"
 #include "alert_tones.h"
 #include "lora_scan.h"
 using namespace tunnel;
@@ -13,7 +14,12 @@ struct Fix{unsigned sample=0;};
 struct Observation {Kind kind=Kind::Start;CaptureMode mode=CaptureMode::Wardriver;unsigned session=0;Fix gps;uint64_t mono_ms=0;unsigned untouched=17;uint8_t address_type=0;char address[24]{};recon::Result detection;lora_scan::Status radio_coverage;};
 struct Summary{bool used=false;char id[24]{};};
 struct Model {char notice[100]{},shutdown_error[100]{},last_channel_text[64]{};bool recon=false;} model;
-struct Config {bool buzzer=true;unsigned recon_alert_min=2;} config;
+struct Config {bool buzzer=true;unsigned recon_alert_min=2;CaptureSetup capture;} config;
+uint32_t sessionAt=0;
+struct {void reset(){}} sessionNetworks,sessionNodes;
+bool loraOK=true;
+bool loraReady(){return loraOK;}
+
 struct Counters {std::atomic<unsigned> storage_errors{0},log_drops{0};} counters;
 bool shutdownHadSession=false;unsigned shutdownAt=0,shutdownErrors=0,shutdownDrops=0;
 bool shutdownPending=false,quietActive=false,startAfterUpload=false,ready=true,stopping=false;
@@ -147,6 +153,8 @@ void testAlerts(){
  expect(!std::strcmp(model.notice,"keep later notice")&&alertHistory.size()==128,"full-history notice emits only once without eviction");
 }
 void testConfigScratchGuard(){
+ reset();config.capture.mode=CAPTURE_STATIC;loraOK=false;requestSession();expect(!capturing.load()&&starts==0,"LoRa-only capture refuses to record nothing");
+ loraOK=true;requestSession();expect(capturing.load(),"LoRa-only capture starts with a ready radio");config.capture=CaptureSetup{};
  reset();expect(configScratchAllowed(),"stopped initialized idle device may lend framebuffer scratch");
  loggerFree=false;expect(!configScratchAllowed(),"pending writer I/O cannot share config framebuffer scratch");
  configScratchStartup=true;expect(configScratchAllowed(),"startup may load config before writer initialization");
