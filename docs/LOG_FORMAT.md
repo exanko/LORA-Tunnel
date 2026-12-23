@@ -117,7 +117,8 @@ limitations when describing recon evidence or exporting names.
 ## Capture mode and BLE repeats
 
 A Wardriver `session_start` contains `capture`: the `mode` (`drive` or `static`)
-and whether `wifi`, `ble` and `lora` were recorded. A radio that was off says
+and whether `wifi`, `ble` and `lora` were recorded. All three are always
+present as `true` or `false`; importers rely on this. A radio that was off says
 nothing about which devices were present. Logs without this field recorded all.
 
 Wardriver BLE records are thinned: one device is written again after about 25 m

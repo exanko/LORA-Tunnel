@@ -65,4 +65,15 @@ else {
 if(type==4 && parsed["lora_coverage"]["meshcore_listen_ms"].as<unsigned>()!=31000)return 11;
 std::cout<<"kind="<<type<<" target_document_bytes="<<projected<<" serialized_bytes="<<used<<"\n";
 }
+{ // The map relies on all three sources always being present as booleans.
+  for(unsigned mode=0;mode<CAPTURE_MODES;++mode)for(unsigned sources=1;sources<=SOURCE_ALL;++sources) {
+    config.capture=CaptureSetup{};config.capture.mode=uint8_t(mode);config.capture.sources[mode]=uint8_t(sources);
+    Observation start;start.kind=Kind::Start;start.mode=CaptureMode::Wardriver;serialize(start);
+    const auto capture=record["capture"];
+    bool ok=capture["mode"]==captureModeKeys[mode];
+    for(unsigned bit=0;bit<3;++bit)ok=ok && capture[sourceKeys[bit]].is<bool>() && capture[sourceKeys[bit]].as<bool>()==bool(sources&(1U<<bit));
+    if(!ok){std::cerr<<"FAIL: session_start capture contract\n";return 1;}
+  }
+  std::string text;serializeJson(record["capture"],text);std::cout<<"capture="<<text<<"\n";
+}
 std::cout<<"Logger capacity: "<<checks<<" checks passed; maximum target arena use "<<largest<<" / 4096 bytes. Raw limits, full Recon metadata, 8192-byte text buffer preserved.\n";return 0;}
