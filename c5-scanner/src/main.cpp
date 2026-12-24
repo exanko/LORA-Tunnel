@@ -12,7 +12,7 @@ constexpr char VERSION[]="1.0.0";
 constexpr int LINK_RX=12, LINK_TX=11; // XIAO D7, D6
 constexpr int LED=27;                 // Active low
 constexpr uint32_t DWELL_MS=120;      // Longer than the usual 102.4 ms beacon interval.
-HardwareSerial link(1);
+HardwareSerial cardputer(1);
 c5::LineReader linkReader;
 char usbLine[16]{};
 size_t usbUsed=0;
@@ -22,7 +22,7 @@ size_t channelIndex=0;
 
 void send(const char* line,size_t length) {
   if(!length) return;
-  link.write(reinterpret_cast<const uint8_t*>(line),length);
+  cardputer.write(reinterpret_cast<const uint8_t*>(line),length);
   if(Serial) Serial.write(reinterpret_cast<const uint8_t*>(line),length);
 }
 bool beginWifi() {
@@ -42,9 +42,9 @@ bool beginWifi() {
 }
 void commands() {
   c5::Message message;
-  while(link.available()) if(linkReader.push(char(link.read()),message)==c5::LineReader::Result::Message && message.type=='S') {
+  while(cardputer.available()) if(linkReader.push(char(cardputer.read()),message)==c5::LineReader::Result::Message && message.type=='S') {
     linkScan=message.scan;keepaliveAt=millis();
-    char line[c5::LINE_MAX];send(line,c5::formatHello(line,sizeof(line),VERSION));
+    char line[c5::LINE_BYTES];send(line,c5::formatHello(line,sizeof(line),VERSION));
   }
   if(linkScan && millis()-keepaliveAt>c5::LOST_MS) linkScan=false;
   // Bench use from a computer: type "scan" or "stop".
@@ -72,7 +72,7 @@ void scanChannel(uint8_t channel) {
     ap.channel=record.primary;ap.rssi=record.rssi;ap.auth=uint8_t(record.authmode);
     ap.ssid_length=uint8_t(strnlen(reinterpret_cast<const char*>(record.ssid),32));
     memcpy(ap.ssid,record.ssid,ap.ssid_length);
-    char line[c5::LINE_MAX];send(line,c5::formatAp(line,sizeof(line),ap));
+    char line[c5::LINE_BYTES];send(line,c5::formatAp(line,sizeof(line),ap));
     ++networks;
   }
   esp_wifi_clear_ap_list();
@@ -82,8 +82,8 @@ void setup() {
   pinMode(LED,OUTPUT);digitalWrite(LED,HIGH);
   Serial.setTxTimeoutMs(0); // Never wait for a computer that is not there.
   Serial.begin(115200);
-  link.setRxBufferSize(256);link.setTxBufferSize(4096);
-  link.begin(c5::BAUD,SERIAL_8N1,LINK_RX,LINK_TX);
+  cardputer.setRxBufferSize(256);cardputer.setTxBufferSize(4096);
+  cardputer.begin(c5::BAUD,SERIAL_8N1,LINK_RX,LINK_TX);
   wifiReady=beginWifi();
 }
 void loop() {
@@ -95,6 +95,6 @@ void loop() {
   scanChannel(c5::CHANNELS[channelIndex]);
   if(++channelIndex<sizeof(c5::CHANNELS)) return;
   channelIndex=0;
-  char line[c5::LINE_MAX];send(line,c5::formatEnd(line,sizeof(line),++cycle,networks,millis()-cycleAt,failed));
+  char line[c5::LINE_BYTES];send(line,c5::formatEnd(line,sizeof(line),++cycle,networks,millis()-cycleAt,failed));
   networks=failed=0;
 }

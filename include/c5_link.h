@@ -13,7 +13,7 @@
 namespace tunnel { namespace c5 {
 constexpr unsigned PROTOCOL=1, BAUD=115200;
 constexpr std::uint32_t KEEPALIVE_MS=2000, LOST_MS=10000;
-constexpr std::size_t LINE_MAX=112;
+constexpr std::size_t LINE_BYTES=112;
 constexpr std::uint8_t CHANNELS[]={36,40,44,48,52,56,60,64,100,104,108,112,116,120,124,128,132,136,140,144,149,153,157,161,165};
 inline bool validChannel(unsigned channel) {
   for(auto c:CHANNELS)if(c==channel)return true;
@@ -122,7 +122,7 @@ public:
   Result push(char c,Message& out) {
     if(c=='\r')return Result::None;
     if(c!='\n') {
-      if(used_<LINE_MAX-1)line_[used_++]=c; else overflow_=true;
+      if(used_<LINE_BYTES-1)line_[used_++]=c; else overflow_=true;
       return Result::None;
     }
     const bool empty=!used_,bad=overflow_;
@@ -132,7 +132,7 @@ public:
   }
   const char* text() const { return line_; }
 private:
-  char line_[LINE_MAX]{};
+  char line_[LINE_BYTES]{};
   std::size_t used_=0;
   bool overflow_=false;
 };

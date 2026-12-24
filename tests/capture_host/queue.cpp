@@ -128,11 +128,11 @@ int main(){
  }
  {
   using R=c5::LineReader::Result;
-  c5::LineReader reader;c5::Message m;char line[c5::LINE_MAX];
+  c5::LineReader reader;c5::Message m;char line[c5::LINE_BYTES];
   const auto feed=[&](const std::string& bytes){R last=R::None;for(char c:bytes){const auto r=reader.push(c,m);if(r!=R::None)last=r;}return last;};
   c5::Ap ap;for(int i=0;i<6;++i)ap.bssid[i]=uint8_t(0xa0+i);ap.channel=165;ap.rssi=-127;ap.auth=255;ap.ssid_length=32;for(int i=0;i<32;++i)ap.ssid[i]=uint8_t(i*8);
   const auto longest=c5::formatAp(line,sizeof(line),ap);const std::string good(line,longest);
-  expect(longest>0&&longest<c5::LINE_MAX,"the longest network fits one line");
+  expect(longest>0&&longest<c5::LINE_BYTES,"the longest network fits one line");
   expect(feed(good)==R::Message&&m.type=='A'&&m.ap.channel==165&&m.ap.rssi==-127&&m.ap.auth==255&&m.ap.ssid_length==32&&!std::memcmp(m.ap.ssid,ap.ssid,32)&&!std::memcmp(m.ap.bssid,ap.bssid,6),"a network survives the link exactly");
   unsigned accepted=0;for(size_t i=0;i+1<good.size();++i)for(int bit=0;bit<8;++bit){auto bad=good;bad[i]=char(bad[i]^(1<<bit));if(bad[i]=='\n'||bad[i]=='\r')continue;accepted+=feed(bad)==R::Message;}
   expect(!accepted,"no single-bit error is accepted");
