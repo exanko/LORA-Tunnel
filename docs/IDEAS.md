@@ -1,0 +1,32 @@
+# Nápady (zatím neimplementováno)
+
+## Automatický reset LoRa přijímače při zvýšeném šumu
+
+**Stav:** jen nápad, 2026-12-24. Ve firmwaru nic z toho není.
+
+**Co bylo vidět v `/diag/*.csv` (pochůzka, relace `3c3bbee3`):**
+
+- Normální úroveň kanálu je kolem -112 dBm. Od 39. do 71. minuty stála kolem
+  -103 dBm, i když se zařízení posunulo o více než 700 m, a nepřišel žádný paket.
+- Úroveň spadla zpět ve stejném 10s řádku, ve kterém přišel první paket.
+  Po každém paketu se příjem spouští znovu (`armRadioReceive()`).
+- Krátké skoky o podobné velikosti (10 až 40 s, často asi po 5 minutách) jsou
+  i ve statických relacích. Pakety při nich chodily dál.
+
+**Domněnka, ne důkaz:** přijímač SX1262 zůstal na nižší citlivosti (AGC).
+Jiné vysvětlení je rušení ze samotného Cardputeru nebo z věci nesené s ním.
+Tichý úsek se zvýšeným šumem proto nebrat jako potvrzené místo bez pokrytí.
+
+**Možné řešení:**
+
+- Sledovat medián `rssi` za 15 s. Když je aspoň o 5 dB nad nejnižší úrovní
+  relace, nebo 5 minut nepřijde žádný paket, přijímač resetovat.
+- RadioLib 7.8.1 má `SX126x::resetAGC()` (warm sleep, kalibrace, kalibrace
+  obrazu pro danou frekvenci). Rádio nechá ve standby, potom zavolat
+  `armRadioReceive()`. MeshCore dělá totéž v `sx126xResetAGC()`.
+- Když reset nepomůže, jde o rušení: další pokusy prodlužovat (1 až 10 minut).
+- Nepřerušit rozpracovaný paket (kontrola IRQ jako v `serviceRadioHop()`).
+- Počet resetů a důvod zapsat do `diag`, aby šlo ověřit, jestli pomáhají.
+
+**Ruční zkouška předem:** při dlouhém tichu sběr zastavit a znovu spustit
+mezerníkem a v `diag` porovnat `rssi_min` před tím a potom.
