@@ -8,6 +8,7 @@
 #include "resource_memory.h"
 #include "checked_sd_file.h"
 #include "storage_card.h"
+#include "wifi_channel.h"
 #include <ArduinoJson.h>
 #include <esp_heap_caps.h>
 #include <cmath>
@@ -196,7 +197,7 @@ void serialize(const Observation& event) {
     if(event.kind==Kind::Start && event.mode==CaptureMode::Wardriver) {
       auto capture=record.createNestedObject("capture");
       capture["mode"]=captureModeKeys[config.capture.mode];
-      for(unsigned i=0;i<3;++i)capture[sourceKeys[i]]=bool(config.capture.active()&(1U<<i));
+      for(unsigned i=0;i<SOURCE_COUNT;++i)capture[sourceKeys[i]]=bool(config.capture.active()&(1U<<i));
     }
     record["counts"]["ingress_drops"]=counters.ingress_drops.load();
     record["counts"]["log_drops"]=counters.log_drops.load();
@@ -222,7 +223,7 @@ void serialize(const Observation& event) {
     else wifi["bssid"]=event.address;
     wifi["ssid"]=event.name;
     wifi["rssi"]=event.rssi; wifi["channel"]=event.channel;
-    wifi["frequency_mhz"]=event.channel==14?2484:2407+5*event.channel;
+    wifi["frequency_mhz"]=wifiFrequency(event.channel);
     wifi["security"]=event.security;
     char ssidBytes[65]; hex(event.ssid_raw,std::min(size_t(event.ssid_length),size_t(32)),ssidBytes);
     wifi["ssid_hex"]=ssidBytes; wifi["ssid_sanitized"]=event.name_sanitized;

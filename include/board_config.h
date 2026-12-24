@@ -50,6 +50,7 @@ inline constexpr int KEYBOARD_IRQ = 11;
 inline constexpr uint8_t KEYBOARD_ADDRESS = 0x34;
 inline constexpr uint8_t CAP_IO_ADDRESS = 0x43;
 
+inline constexpr int C5_RX = 1, C5_TX = 2; // Grove port: white G1, yellow G2.
 inline constexpr int GNSS_RX = 15; // ESP32 input, ATGM336H-6N TXD.
 inline constexpr int GNSS_TX = 13;
 inline constexpr uint32_t GNSS_BAUD = 115200;

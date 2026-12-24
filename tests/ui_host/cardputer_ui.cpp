@@ -313,7 +313,17 @@ int main(int argc,char** argv) {
   capture(output,"capture-modes",model);expect(screenHas("Active mode: Drive")&&screenHas("Drive / LoRa: ON"),"capture page shows the setup");
   key(input::KeyCode::Select,model);expect(sent.back().action==ui::Action::SaveCapture&&tunnel::unpackCapture(sent.back().field).mode==tunnel::CAPTURE_STATIC,"first row switches the mode");
   focus=2;key(input::KeyCode::Select,model);expect(tunnel::unpackCapture(sent.back().field).sources[0]==(tunnel::SOURCE_WIFI|tunnel::SOURCE_LORA),"a row toggles one source");
-  focus=6;capture(output,"capture-modes-more",model);expect(screenHas("Static / LoRa: ON"),"static sources are listed");
+  focus=4;key(input::KeyCode::Select,model);expect(tunnel::unpackCapture(sent.back().field).sources[0]==tunnel::SOURCE_ALL,"5 GHz can be switched on");
+  {
+    const auto keep=model;model.capture.sources[0]=tunnel::SOURCE_ALL;model.notice[0]=0;model.wifi5=tunnel::C5State::Missing;capture(output,"capture-5ghz-missing",model);
+    expect(screenHas("5 GHz receiver not found"),"a missing receiver is reported");
+    model.wifi5=tunnel::C5State::Ready;std::strcpy(model.wifi5_version,"1.0.0");capture(output,"capture-5ghz",model);expect(screenHas("5 GHz receiver OK / v1.0.0"),"a working receiver is reported");
+    show(Page::Drive);tab=0;model.running=true;capture(output,"drive-5ghz",model);expect(screenHas("Recording to SD")&&!screenHas("no 5 GHz"),"a working receiver needs no warning");
+    model.wifi5=tunnel::C5State::Missing;capture(output,"drive-5ghz-missing",model);expect(screenHas("no 5 GHz receiver"),"recording warns about a missing receiver");
+    model.running=false;model.capture.sources[0]=tunnel::SOURCE_WIFI5;model.capture.mode=tunnel::CAPTURE_STATIC;textKey('p',model);expect(tab==0,"a 5 GHz-only mode opens the Wi-Fi tab");
+    model=keep;show(Page::Capture);
+  }
+  focus=8;capture(output,"capture-modes-more",model);expect(screenHas("Static / LoRa: ON"),"static sources are listed");
   key(input::KeyCode::Back,model);expect(page==Page::Settings&&focus==9,"Esc returns to the same Settings row");
   {
     const auto keep=model;model.running=model.saving=model.recon=false;model.notice[0]=0;show(Page::Drive);tab=0;

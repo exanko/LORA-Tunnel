@@ -102,8 +102,8 @@
         "ssid_hex": {"type": "string", "pattern": "^([0-9a-fA-F]{2}){0,32}$", "description": "Original SDK-returned SSID bytes, at most 32 bytes; bytes beyond an embedded NUL may be unavailable through this scan API."},
         "ssid_sanitized": {"type": "boolean", "description": "The text representation required replacement of invalid UTF-8 bytes. Do not export replacement characters as an observed SSID."},
         "rssi": {"type": "integer", "minimum": -127, "maximum": 20},
-        "channel": {"type": "integer", "minimum": 1, "maximum": 14},
-        "frequency_mhz": {"type": "integer", "minimum": 2412, "maximum": 2484},
+        "channel": {"type": "integer", "minimum": 1, "maximum": 177, "description": "1-14 is 2.4 GHz; 36 and above is 5 GHz from the external receiver."},
+        "frequency_mhz": {"type": "integer", "minimum": 2412, "maximum": 5885},
         "security": {"type": "string", "maxLength": 47},
         "timestamp_basis": {"enum": ["scan_result_delivery", "packet_callback"]}
       },

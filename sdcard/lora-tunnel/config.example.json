@@ -33,8 +33,8 @@
   },
   "capture": {
     "mode": "drive",
-    "drive": {"wifi": true, "ble": true, "lora": true},
-    "static": {"wifi": false, "ble": false, "lora": true}
+    "drive": {"wifi": true, "ble": true, "lora": true, "wifi5": false},
+    "static": {"wifi": false, "ble": false, "lora": true, "wifi5": false}
   },
   "ui": {
     "buttons_enabled": true,

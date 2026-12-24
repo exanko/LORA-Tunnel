@@ -4,6 +4,7 @@
 #include "keyboard_input.h"
 #include "messaging_ui.h"
 #include "capture_sources.h"
+#include "c5_module.h"
 
 namespace ui {
 struct Model {
@@ -12,6 +13,8 @@ struct Model {
   // Status icons: valid sentences without a fix; SD mounted but records lost.
   bool gps_data=false, storage_trouble=false;
   tunnel::CaptureSetup capture;
+  tunnel::C5State wifi5=tunnel::C5State::Off;
+  char wifi5_version[16]{};
   uint32_t elapsed_s=0, networks=0, nodes=0; // Session time, distinct networks and mesh nodes.
   char last_channel_text[64]{};
   bool running = false, recon = false, sd = false, gps = false, lora_ready = false;

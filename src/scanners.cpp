@@ -466,7 +466,7 @@ void startReconWifi() {
   phase=Phase::ReconWifi; phaseAt=reconHopAt=millis();
 }
 // Wardriver only. Fixed when a session starts; Recon always uses both scans.
-std::atomic<uint8_t> activeSources{SOURCE_ALL};
+std::atomic<uint8_t> activeSources{SOURCE_DEFAULT};
 bool sourceActive(uint8_t source) { return activeSources.load(std::memory_order_relaxed)&source; }
 void startBle() {
   phase=Phase::Ble; phaseAt=millis();
@@ -1002,6 +1002,19 @@ bool scannersConfigureLoRa() {
   radio.setDio1Action(onRadio);
   radioOK=true;
   return true;
+}
+bool scannersWifiRoom() { return uxQueueSpacesAvailable(captureQueue)>board::CAPTURE_RECORDS/3; }
+void scannersSubmitExternal(const c5::Ap& ap) {
+  if(!sourceActive(SOURCE_WIFI5)) return;
+  CaptureObservation event;
+  event.kind=Kind::Wifi;
+  snprintf(event.address,sizeof(event.address),"%02x:%02x:%02x:%02x:%02x:%02x",ap.bssid[0],ap.bssid[1],ap.bssid[2],ap.bssid[3],ap.bssid[4],ap.bssid[5]);
+  event.length=event.original_length=ap.ssid_length;event.ssid_length=ap.ssid_length;
+  memcpy(event.ssid_raw,ap.ssid,ap.ssid_length);memcpy(event.raw,ap.ssid,ap.ssid_length);
+  event.name_sanitized=copyUtf8Bounded(event.name,sizeof(event.name),ap.ssid,ap.ssid_length);
+  event.channel=ap.channel;event.rssi=ap.rssi;
+  strlcpy(event.security,auth(static_cast<wifi_auth_mode_t>(ap.auth)),sizeof(event.security));
+  submit(event);
 }
 void scannersStart() {
   if(chatPhase!=ChatPhase::Off || quietLatched.load(std::memory_order_relaxed) || !bleScanner || !scannersCaptureReady()) return;

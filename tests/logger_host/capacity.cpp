@@ -6,6 +6,7 @@
 using QueueHandle_t=int;using SemaphoreHandle_t=int;
 #include "app_types.h"
 #include "capture_sources.h"
+#include "wifi_channel.h"
 #include "mesh_header.h"
 #include "ble_ad_summary.h"
 #include "version.h"
@@ -71,7 +72,7 @@ std::cout<<"kind="<<type<<" target_document_bytes="<<projected<<" serialized_byt
     Observation start;start.kind=Kind::Start;start.mode=CaptureMode::Wardriver;serialize(start);
     const auto capture=record["capture"];
     bool ok=capture["mode"]==captureModeKeys[mode];
-    for(unsigned bit=0;bit<3;++bit)ok=ok && capture[sourceKeys[bit]].is<bool>() && capture[sourceKeys[bit]].as<bool>()==bool(sources&(1U<<bit));
+    for(unsigned bit=0;bit<SOURCE_COUNT;++bit)ok=ok && capture[sourceKeys[bit]].is<bool>() && capture[sourceKeys[bit]].as<bool>()==bool(sources&(1U<<bit));
     if(!ok){std::cerr<<"FAIL: session_start capture contract\n";return 1;}
   }
   std::string text;serializeJson(record["capture"],text);std::cout<<"capture="<<text<<"\n";

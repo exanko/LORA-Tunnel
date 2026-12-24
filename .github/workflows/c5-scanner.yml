@@ -1,0 +1,39 @@
+name: ESP32-C5 5 GHz receiver
+
+on:
+  push:
+    paths: ['c5-scanner/**', 'include/c5_link.h', '.github/workflows/c5-scanner.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  c5-scanner:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Receive-only source check
+        run: |
+          if grep -nE 'SCAN_TYPE_ACTIVE|80211_tx|esp_wifi_connect|esp_now|WiFi\.begin|WIFI_MODE_AP|softAP' -r c5-scanner/src; then exit 1; fi
+          grep -q 'WIFI_SCAN_TYPE_PASSIVE' c5-scanner/src/main.cpp
+      - run: python -m pip install platformio==6.2.0 esptool==5.1.0
+      - name: Build
+        run: python -m platformio run -d c5-scanner
+      - name: One image for address 0x0
+        run: |
+          cd c5-scanner/.pio/build/xiao-esp32c5
+          ls -l *.bin
+          mkdir "$GITHUB_WORKSPACE/out"
+          BOOT_APP=$(find ~/.platformio -name boot_app0.bin | head -1)
+          python -m esptool --chip esp32c5 merge-bin -o "$GITHUB_WORKSPACE/out/LORA-Tunnel-${GITHUB_SHA::7}-XIAO-ESP32C5-FACTORY-0x0.bin" \
+            0x2000 bootloader.bin 0x8000 partitions.bin 0xe000 "$BOOT_APP" 0x10000 firmware.bin
+          python -m esptool image-info firmware.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xiao-esp32c5-5ghz-receiver
+          path: out/*.bin
+          if-no-files-found: error

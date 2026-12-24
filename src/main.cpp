@@ -23,6 +23,7 @@
 #include "utc_seconds.h"
 #include "local_clock.h"
 #include "repeat_filter.h"
+#include "c5_module.h"
 
 using namespace tunnel;
 namespace {
@@ -626,7 +627,7 @@ void refreshModel() {
   model.drops=totalDrops()-dropsBase;
   model.errors=totalErrors()-errorsBase;
   model.nmea_chars=gnssCharacters();
-  model.capture=config.capture;
+  model.capture=config.capture;model.wifi5=c5State();strlcpy(model.wifi5_version,c5Version(),sizeof(model.wifi5_version));
   if(capturing.load())model.elapsed_s=(millis()-sessionAt)/1000;
   model.networks=sessionNetworks.count();model.nodes=sessionNodes.count();
   model.autostart=config.autostart_wardriving;
@@ -961,7 +962,7 @@ void loop() {
   if(loopAt && capturing.load()) diagnostics::peak(diagnostics::stats().loop_max_ms,loopNow-loopAt);
   loopAt=loopNow;
   serviceAlerts();
-  gnssTick(); serviceClock(); serviceAutostart(); serviceCaptureStorage(); scannersTick(); drain(8); performActions(); serialCommands();serviceMessageOwner();
+  gnssTick(); serviceClock(); serviceAutostart(); serviceCaptureStorage(); scannersTick(); c5Tick(); drain(8); performActions(); serialCommands();serviceMessageOwner();
   serviceCaptureStorage();
   if(shutdownAfterMessages&&messageOwner==MessageOwner::Off){shutdownAfterMessages=false;callback(ui::Action::Shutdown,0,"");}
   serviceAlerts();

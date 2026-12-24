@@ -130,7 +130,14 @@ def wigle_row(event: dict, counts: Counter, max_fix_age_ms: int,
     if kind == "wifi":
         channel = radio.get("channel")
         frequency = radio.get("frequency_mhz")
-        expected = 2484 if channel == 14 else (2407 + 5 * channel if integer(channel, 1, 13) else None)
+        expected = None
+        if channel == 14:
+            expected = 2484
+        elif integer(channel, 1, 13):
+            expected = 2407 + 5 * channel
+        elif ((integer(channel, 36, 64) or integer(channel, 100, 144)) and channel % 4 == 0
+              or integer(channel, 149, 177) and channel % 4 == 1):
+            expected = 5000 + 5 * channel
         security = text_field(radio.get("security"), 256)
         if expected is None or frequency != expected or security is None:
             counts["skipped_invalid_wifi_settings"] += 1

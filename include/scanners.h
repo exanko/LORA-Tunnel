@@ -3,6 +3,7 @@
 #include "gnss_protocol.h"
 #include "lora_scan.h"
 #include "mesh_decode.h"
+#include "c5_link.h"
 namespace tunnel {
 using GnssSkyView=gnss_protocol::SkyView;
 // Coordinate-free diagnostics. Read on the main loop that calls gnssTick().
@@ -42,6 +43,9 @@ bool scannersPauseBleForUpload();
 bool scannersRestoreBleAfterUpload();
 bool scannersCaptureReady();
 const char* scannersInitStage();
+// 5 GHz results from the external receiver. Main loop only, during a capture.
+bool scannersWifiRoom();
+void scannersSubmitExternal(const c5::Ap& ap);
 void scannersStart();
 void scannersStop();
 // Manual bench-only terminal state: refuses active capture, stops controllers,

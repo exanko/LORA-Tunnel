@@ -231,7 +231,7 @@ unsigned menuCount(const ui::Model& m) {
   if(page==Page::Messages)return ui::messages::count(messageState,m)+(ui::messages::feed(messageState.screen)?3:0);
   if(page==Page::Home)return 4;
   if(page==Page::Settings)return 10;
-  if(page==Page::Capture)return 1+3*tunnel::CAPTURE_MODES;
+  if(page==Page::Capture)return 1+tunnel::SOURCE_COUNT*tunnel::CAPTURE_MODES;
   if(page==Page::AlertSounds)return tunnel::alerts::galleryCount;
   if(page==Page::MeshSettings)return ui::mesh_settings::FieldCount;
   if(page==Page::Credentials)return sizeof(fields)/sizeof(fields[0]);
@@ -241,7 +241,7 @@ unsigned menuCount(const ui::Model& m) {
 }
 void switchCaptureMode(const ui::Model& m) {
   auto setup=m.capture;setup.mode=std::uint8_t((setup.mode+1)%tunnel::CAPTURE_MODES);
-  while(!(setup.active()&(1U<<tab)))tab=(tab+1)%3; // Open a tab the new mode records.
+  while(!setup.records(tab))tab=(tab+1)%3; // Open a tab the new mode records.
   emit(ui::Action::SaveCapture,tunnel::packCapture(setup));
 }
 void select(const ui::Model& m) {
@@ -268,7 +268,7 @@ void select(const ui::Model& m) {
   } else if(page==Page::Capture) {
     if(!focus)switchCaptureMode(m);
     else {
-      auto setup=m.capture;setup.sources[(focus-1)/3]^=std::uint8_t(1U<<((focus-1)%3));
+      auto setup=m.capture;setup.sources[(focus-1)/int(tunnel::SOURCE_COUNT)]^=std::uint8_t(1U<<((focus-1)%int(tunnel::SOURCE_COUNT)));
       emit(ui::Action::SaveCapture,tunnel::packCapture(setup));
     }
   } else if(page==Page::AlertSounds) {
@@ -435,7 +435,7 @@ void drawMessages(const ui::Model& m) {
 void drawTabs(const ui::Model& m) {
   const uint32_t totals[]={m.wifi,m.ble,m.lora};
   for(unsigned i=0;i<3;++i) {
-    const bool on=m.capture.active()&(1U<<i);
+    const bool on=m.capture.records(i);
     char text[20];
     if(on)snprintf(text,sizeof(text),"%s %lu",tunnel::sourceNames[i],(unsigned long)totals[i]);
     else snprintf(text,sizeof(text),"%s off",tunnel::sourceNames[i]);
@@ -446,13 +446,13 @@ void drawTabs(const ui::Model& m) {
 }
 void drawDrive(const ui::Model& m) {
   char text[80];
-  const bool still=m.capture.mode==tunnel::CAPTURE_STATIC, on=m.capture.active()&(1U<<tab);
+  const bool still=m.capture.mode==tunnel::CAPTURE_STATIC, on=m.capture.records(tab);
   header(still?"STATIC":"DRIVE"); drawTabs(m);
   if(on)for(int i=0;i<4;++i)observation(m.recent[tab][i],4,37+i*10,LINE,WHITE,CYAN);
   if(!on || !m.recent[tab][0][0])label(!on?"Not recorded in this mode (S Setup)":tab==2&&!m.lora_ready?"LoRa off: check region / Cap":"No observations yet",4,47,MUTED);
   gfx().drawFastHLine(3,78,234,PANEL);
   // Mesh nodes on the LoRa tab or without Wi-Fi, otherwise distinct networks.
-  const bool nodes=tab==2 || !(m.capture.active()&tunnel::SOURCE_WIFI);
+  const bool nodes=tab==2 || !m.capture.records(0);
   if(m.saving || m.messages.active)snprintf(text,sizeof(text),"%s",m.phase);
   else snprintf(text,sizeof(text),"%lu:%02lu  %s %lu",(unsigned long)(m.elapsed_s/3600),(unsigned long)(m.elapsed_s/60%60),
                 nodes?"nodes":"nets",(unsigned long)(nodes?m.nodes:m.networks));
@@ -473,7 +473,9 @@ void drawDrive(const ui::Model& m) {
     snprintf(text,sizeof(text),"UTC %.10s %.8s",m.utc,m.utc[0]?m.utc+11:"");
     label(m.utc[0]?text:"Waiting for GNSS time",4,100,MUTED);
   }
-  noticeLine(m.notice,m.messages.active?"Chat is running; Space stops it":m.saving?"Saving session to SD":
+  const bool noReceiver=(m.capture.active()&tunnel::SOURCE_WIFI5) && m.wifi5!=tunnel::C5State::Ready && !m.messages.active && !m.saving;
+  if(noReceiver && !m.notice[0]) noticeLine(m.running?"Recording; no 5 GHz receiver":"No 5 GHz receiver on Grove");
+  else noticeLine(m.notice,m.messages.active?"Chat is running; Space stops it":m.saving?"Saving session to SD":
              m.running?still?"Recording to SD / Static mode":"Recording to SD":
              still?"Not recording; P switches to Drive":"Not recording; P switches to Static",m.running?GREEN:MUTED);
   footer(m.messages.active||m.running?"Space Stop  " KEY_LEFT_RIGHT " Tabs  C Chat  S Setup":
@@ -539,14 +541,19 @@ void render(const ui::Model& m) {
     const char* names[]={"LoRa region","Connection keys", "Automatic uploads",alert,"Retry SD card","Power / save + sleep","Mesh radio / decode settings","Alert sounds",autostart,"Capture modes / what to record"};
     drawMenu(names,10); noticeLine(m.notice); footer(KEY_UP_DOWN " Choose  Enter Open  Esc Back");
   } else if(page==Page::Capture) {
-    header("CAPTURE");label("What each mode records",4,INFO_Y,CYAN);
-    char lines[1+3*tunnel::CAPTURE_MODES][32];const char* names[1+3*tunnel::CAPTURE_MODES];
+    header("CAPTURE");
+    char status[40];
+    if(!(m.capture.active()&tunnel::SOURCE_WIFI5))snprintf(status,sizeof(status),"What each mode records");
+    else if(m.wifi5==tunnel::C5State::Ready)snprintf(status,sizeof(status),"5 GHz receiver OK / v%s",m.wifi5_version);
+    else snprintf(status,sizeof(status),"%s",m.wifi5==tunnel::C5State::Incompatible?"5 GHz receiver: update its firmware":"5 GHz receiver not found (Grove)");
+    label(status,4,INFO_Y,m.capture.active()&tunnel::SOURCE_WIFI5&&m.wifi5!=tunnel::C5State::Ready?AMBER:CYAN);
+    char lines[1+tunnel::SOURCE_COUNT*tunnel::CAPTURE_MODES][32];const char* names[1+tunnel::SOURCE_COUNT*tunnel::CAPTURE_MODES];
     snprintf(lines[0],sizeof(lines[0]),"Active mode: %s",tunnel::captureModeNames[m.capture.mode]);names[0]=lines[0];
-    for(unsigned i=0;i<3*tunnel::CAPTURE_MODES;++i) {
-      snprintf(lines[i+1],sizeof(lines[0]),"%s / %s: %s",tunnel::captureModeNames[i/3],tunnel::sourceNames[i%3],
-               m.capture.sources[i/3]&(1U<<(i%3))?"ON":"OFF");names[i+1]=lines[i+1];
+    for(unsigned i=0;i<tunnel::SOURCE_COUNT*tunnel::CAPTURE_MODES;++i) {
+      snprintf(lines[i+1],sizeof(lines[0]),"%s / %s: %s",tunnel::captureModeNames[i/tunnel::SOURCE_COUNT],tunnel::sourceNames[i%tunnel::SOURCE_COUNT],
+               m.capture.sources[i/tunnel::SOURCE_COUNT]&(1U<<(i%tunnel::SOURCE_COUNT))?"ON":"OFF");names[i+1]=lines[i+1];
     }
-    drawMenu(names,1+3*tunnel::CAPTURE_MODES);
+    drawMenu(names,1+tunnel::SOURCE_COUNT*tunnel::CAPTURE_MODES);
     noticeLine(m.notice,"Autostart always uses Drive");
     footer(KEY_UP_DOWN " Choose  Enter Change  Esc Back");
   } else if(page==Page::AlertSounds) {

@@ -25,6 +25,7 @@ joined to a place later. Uploads and exporters ignore this folder.
 | `flushes`, `flush_ms`, `flush_max_ms`, `loop_max_ms` | SD writes, their total and longest time; longest main-loop pass |
 | `lora_ok`, `lora_crc`, `lora_failed`, `lora_error` | Good packets, damaged packets, other failures and the last RadioLib code |
 | `rssi_min`, `rssi_max`, `radio_ok` | Channel level sampled once a second (0 = no sample) and whether the receiver is listening now |
+| `c5_networks`, `c5_cycles`, `c5_failed`, `c5_bad` | 5 GHz receiver: networks, completed passes, channels it could not scan, damaged lines |
 | `ble_repeats` | BLE advertisements deliberately not recorded again |
 | `gps_fix`, `sats`, `errors_total`, `heap_*` | Current state; errors since boot; free, lowest and largest free internal memory in bytes |
 
@@ -117,8 +118,11 @@ limitations when describing recon evidence or exporting names.
 ## Capture mode and BLE repeats
 
 A Wardriver `session_start` contains `capture`: the `mode` (`drive` or `static`)
-and whether `wifi`, `ble` and `lora` were recorded. All three are always
-present as `true` or `false`; importers rely on this. A radio that was off says
+and whether `wifi`, `ble` and `lora` were recorded. All are always
+present as `true` or `false`; importers rely on this. `wifi` means 2.4 GHz.
+`wifi5` means 5 GHz from the external [receiver](../c5-scanner/README.md); logs
+without it did not record 5 GHz. Such networks are ordinary `wifi` records with
+channel 36 or higher. A radio that was off says
 nothing about which devices were present. Logs without this field recorded all.
 
 Wardriver BLE records are thinned: one device is written again after about 25 m

@@ -5,6 +5,9 @@
 #include <new>
 #include "app_types.h"
 #include "repeat_filter.h"
+#include "c5_link.h"
+#include "wifi_channel.h"
+#include <string>
 using namespace tunnel;
 namespace tunnel { QueueHandle_t captureQueue=nullptr; }
 namespace {
@@ -92,18 +95,18 @@ int main(){
  drain();expect(consumed==17,"empty queue does not consume stale data");
  expect(queue.before==0x7a129c45 && queue.after==0x235db897,"queue sentinels remain intact");
  {
-  auto& s=diagnostics::stats();char line[384];diagnostics::Context c;c.mono_ms=~0ULL;c.utc="2026-12-23T14:45:29Z";c.fix=true;
+  auto& s=diagnostics::stats();char line[448];diagnostics::Context c;c.mono_ms=~0ULL;c.utc="2026-12-23T14:45:29Z";c.fix=true;
   c.satellites=c.errors=c.heap_free=c.heap_min=c.heap_block=~0U;
   diagnostics::row(line,sizeof(line),c);
-  s.written[1]=7;diagnostics::dropped(2);diagnostics::dropped(9);diagnostics::noise(-101);diagnostics::noise(-88);diagnostics::noise(0);s.ble_repeats=3;
+  s.written[1]=7;diagnostics::dropped(2);diagnostics::dropped(9);diagnostics::noise(-101);diagnostics::noise(-88);diagnostics::noise(0);s.ble_repeats=3;s.c5_cycles=4;s.c5_bad=2;
   diagnostics::loraFailure(-7,true);diagnostics::loraFailure(-5,false);s.radio_ok=true;
   c=diagnostics::Context{};c.mono_ms=1000;c.utc="2026-12-23T14:45:29Z";c.fix=true;c.satellites=9;
-  expect(diagnostics::row(line,sizeof(line),c)>0 && !std::strcmp(line,"1000,2026-12-23T14:45:29Z,0,7,0,0,0,1,0,0,0,0,0,0,0,1,1,-5,-101,-88,1,1,9,0,0,0,0,3\n"),"diagnostic row reports the interval");
+  expect(diagnostics::row(line,sizeof(line),c)>0 && !std::strcmp(line,"1000,2026-12-23T14:45:29Z,0,7,0,0,0,1,0,0,0,0,0,0,0,1,1,-5,-101,-88,1,1,9,0,0,0,0,3,0,4,0,2\n"),"diagnostic row reports the interval");
   unsigned commas=0,columns=0;for(const char* p=line;*p;++p)commas+=*p==',';for(const char* p=diagnostics::COLUMNS;*p;++p)columns+=*p==',';
   expect(commas==columns,"every value has a column");
   diagnostics::row(line,sizeof(line),c);expect(std::strstr(line,"Z,0,0,0,0,0,0,")&&std::strstr(line,",0,0,0,1,1,9,"),"a row consumes its interval but keeps the radio state");
   for(auto& v:s.written)v=~0U;for(auto& v:s.dropped)v=~0U;
-  for(auto* v:{&s.ingress_peak,&s.writer_peak,&s.loop_max_ms,&s.flushes,&s.flush_ms,&s.flush_max_ms,&s.lora_ok,&s.lora_crc,&s.lora_failed,&s.ble_repeats})*v=~0U;
+  for(auto* v:{&s.ingress_peak,&s.writer_peak,&s.loop_max_ms,&s.flushes,&s.flush_ms,&s.flush_max_ms,&s.lora_ok,&s.lora_crc,&s.lora_failed,&s.ble_repeats,&s.c5_networks,&s.c5_cycles,&s.c5_failed,&s.c5_bad})*v=~0U;
   s.lora_error=s.rssi_min=s.rssi_max=INT32_MIN;c.mono_ms=~0ULL;c.satellites=c.errors=c.heap_free=c.heap_min=c.heap_block=~0U;
   expect(diagnostics::row(line,sizeof(line),c)>0,"the longest possible row fits the writer buffer");
   expect(diagnostics::row(line,20,c)==0,"a row that does not fit is never written in part");
@@ -122,6 +125,26 @@ int main(){
   RepeatFilter<2> wrap;expect(wrap.admit(1,UINT32_MAX-500,true,lat,lon)&&!wrap.admit(1,500,true,lat+step,lon)&&wrap.admit(1,2000,true,lat+step,lon),"millis wrap is harmless");
   DistinctCounter<16384> d;for(unsigned pass=0;pass<2;++pass)for(uint32_t i=0;i<1000;++i)d.add(fnv1a(&i,4));
   expect(d.count()<=1000&&d.count()>=980,"distinct count is close and ignores repeats");d.reset();expect(!d.count(),"count resets");
+ }
+ {
+  using R=c5::LineReader::Result;
+  c5::LineReader reader;c5::Message m;char line[c5::LINE_MAX];
+  const auto feed=[&](const std::string& bytes){R last=R::None;for(char c:bytes){const auto r=reader.push(c,m);if(r!=R::None)last=r;}return last;};
+  c5::Ap ap;for(int i=0;i<6;++i)ap.bssid[i]=uint8_t(0xa0+i);ap.channel=165;ap.rssi=-127;ap.auth=255;ap.ssid_length=32;for(int i=0;i<32;++i)ap.ssid[i]=uint8_t(i*8);
+  const auto longest=c5::formatAp(line,sizeof(line),ap);const std::string good(line,longest);
+  expect(longest>0&&longest<c5::LINE_MAX,"the longest network fits one line");
+  expect(feed(good)==R::Message&&m.type=='A'&&m.ap.channel==165&&m.ap.rssi==-127&&m.ap.auth==255&&m.ap.ssid_length==32&&!std::memcmp(m.ap.ssid,ap.ssid,32)&&!std::memcmp(m.ap.bssid,ap.bssid,6),"a network survives the link exactly");
+  unsigned accepted=0;for(size_t i=0;i+1<good.size();++i)for(int bit=0;bit<8;++bit){auto bad=good;bad[i]=char(bad[i]^(1<<bit));if(bad[i]=='\n'||bad[i]=='\r')continue;accepted+=feed(bad)==R::Message;}
+  expect(!accepted,"no single-bit error is accepted");
+  expect(feed(good.substr(20))==R::Bad&&feed(good)==R::Message,"a partial first line does not spoil the next");
+  expect(feed(std::string(500,'x')+"\n")==R::Bad&&feed(good)==R::Message,"an endless line is discarded");
+  ap.ssid_length=0;expect(feed(std::string(line,c5::formatAp(line,sizeof(line),ap)))==R::Message&&!m.ap.ssid_length,"a hidden network is kept");
+  ap.channel=6;expect(feed(std::string(line,c5::formatAp(line,sizeof(line),ap)))==R::Bad,"a 2.4 GHz channel is refused");
+  expect(feed(std::string(line,c5::formatScan(line,sizeof(line),true)))==R::Message&&m.scan&&feed(std::string(line,c5::formatScan(line,sizeof(line),false)))==R::Message&&!m.scan,"scan command");
+  expect(feed(std::string(line,c5::formatHello(line,sizeof(line),"1.0.0")))==R::Message&&m.protocol==c5::PROTOCOL&&!std::strcmp(m.version,"1.0.0"),"hello");
+  expect(feed(std::string(line,c5::formatEnd(line,sizeof(line),7,60,3050,1)))==R::Message&&m.cycle==7&&m.networks==60&&m.elapsed_ms==3050&&m.failed==1,"cycle summary");
+  for(auto c:c5::CHANNELS)expect(wifiFrequency(c)==5000+5*c,"every scanned channel has a frequency");
+  expect(wifiFrequency(1)==2412&&wifiFrequency(13)==2472&&wifiFrequency(14)==2484&&!wifiFrequency(0)&&!wifiFrequency(15)&&!wifiFrequency(37)&&!wifiFrequency(68)&&!wifiFrequency(148)&&!wifiFrequency(178),"channel frequencies");
  }
  std::printf("%u capture queue checks passed; ingress=%zu writer=%zu saving=4480 bytes; 12 ingress slots preserved\n",checks,sizeof(CaptureObservation),sizeof(Observation));
 }

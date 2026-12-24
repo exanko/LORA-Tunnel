@@ -64,6 +64,9 @@ diagnostics file keep the totals since boot.
 A BLE device is recorded again only after the receiver moved about 25 m, at most
 every two seconds, or once a minute when standing. Recon is not affected.
 
+**Wi-Fi 5 GHz** is a fourth source for an optional [ESP32-C5 receiver](../c5-scanner/README.md)
+on the Grove port. It is off by default and shares the Wi-Fi tab.
+
 **Autostart wardriving** (Settings row, OFF by default) starts one Wardriver
 session after each boot, including a start from Launcher. It needs a working SD
 card and a completed region choice, and does not wait for a GPS fix, so the first

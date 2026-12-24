@@ -245,7 +245,7 @@ inline CaptureSetup parseCaptureSetup(JsonVariantConst root) {
   for(unsigned i=0;i<CAPTURE_MODES;++i) {
     if(!std::strcmp(mode,captureModeKeys[i]))result.mode=std::uint8_t(i);
     std::uint8_t sources=result.sources[i];
-    for(unsigned bit=0;bit<3;++bit) {
+    for(unsigned bit=0;bit<SOURCE_COUNT;++bit) {
       const auto value=capture[captureModeKeys[i]][sourceKeys[bit]];
       if(value.is<bool>())sources=std::uint8_t(value.as<bool>()?sources|1U<<bit:sources&~(1U<<bit));
     }
@@ -261,7 +261,7 @@ inline bool setConfigDocumentCapture(JsonVariant root,const CaptureSetup& setup)
   for(unsigned i=0;i<CAPTURE_MODES;++i) {
     auto selection=capture[captureModeKeys[i]];
     if(!selection.isNull() && !selection.is<JsonObject>()) return false;
-    for(unsigned bit=0;bit<3;++bit)selection[sourceKeys[bit]]=bool(setup.sources[i]&(1U<<bit));
+    for(unsigned bit=0;bit<SOURCE_COUNT;++bit)selection[sourceKeys[bit]]=bool(setup.sources[i]&(1U<<bit));
   }
   return parseCaptureSetup(root.as<JsonVariantConst>())==setup;
 }

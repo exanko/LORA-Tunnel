@@ -1,4 +1,5 @@
 #pragma once
+#include "wifi_channel.h"
 #include <ArduinoJson.h>
 #include <cmath>
 #include <cstddef>
@@ -87,9 +88,9 @@ inline size_t csvRow(JsonVariantConst event,char* output,size_t capacity) {
   if(!macAddress(address)||!text(radio[wifi?"ssid":"name"],name,512)||!number(radio["rssi"],-127,20))return 0;
   char restored[33]{};
   if(wifi) {
-    if(!integer(radio["channel"],1,14)||!number(radio["frequency_mhz"],2400,2500)||!text(radio["security"],security,256))return 0;
-    const unsigned channel=radio["channel"].as<unsigned>();
-    if(radio["frequency_mhz"].as<double>()!=(channel==14?2484:2407+5*channel))return 0;
+    if(!integer(radio["channel"],1,177)||!number(radio["frequency_mhz"],2400,5900)||!text(radio["security"],security,256))return 0;
+    const int frequency=wifiFrequency(radio["channel"].as<int>());
+    if(!frequency || radio["frequency_mhz"].as<double>()!=frequency)return 0;
     if(radio["ssid_sanitized"].is<bool>() && radio["ssid_sanitized"].as<bool>()) {
       name="";const char* bytes=radio["ssid_hex"]|"";const size_t n=std::strlen(bytes);bool valid=n<=64&&n%2==0;
       for(size_t i=0;valid&&i<n;i+=2){const int a=hexDigit(bytes[i]),b=hexDigit(bytes[i+1]);if(a<0||b<0)valid=false;else restored[i/2]=char((a<<4)|b);}

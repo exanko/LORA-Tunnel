@@ -67,8 +67,8 @@
       "description": "Radios recorded by a Wardriver session in each mode. At least one must stay on; an empty selection keeps the default. Autostart always uses drive.",
       "properties": {
         "mode": {"enum": ["drive", "static"], "default": "drive"},
-        "drive": {"type": "object", "additionalProperties": true, "properties": {"wifi": {"type": "boolean"}, "ble": {"type": "boolean"}, "lora": {"type": "boolean"}}},
-        "static": {"type": "object", "additionalProperties": true, "properties": {"wifi": {"type": "boolean"}, "ble": {"type": "boolean"}, "lora": {"type": "boolean"}}}
+        "drive": {"type": "object", "additionalProperties": true, "properties": {"wifi": {"type": "boolean"}, "ble": {"type": "boolean"}, "lora": {"type": "boolean"}, "wifi5": {"type": "boolean", "default": false, "description": "5 GHz Wi-Fi; requires the ESP32-C5 receiver on the Cardputer Grove port."}}},
+        "static": {"type": "object", "additionalProperties": true, "properties": {"wifi": {"type": "boolean"}, "ble": {"type": "boolean"}, "lora": {"type": "boolean"}, "wifi5": {"type": "boolean", "default": false, "description": "5 GHz Wi-Fi; requires the ESP32-C5 receiver on the Cardputer Grove port."}}}
       }
     },
     "recon": {

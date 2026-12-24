@@ -11,7 +11,7 @@ namespace tunnel { namespace diagnostics {
 namespace {
 storage::CheckedFile file;
 uint32_t sampledAt=0;
-char line[384]; // Static: the writer task keeps its measured stack margin.
+char line[448]; // Static: the writer task keeps its measured stack margin.
 void write(const char* text,size_t length) {
   if(!file || !length) return;
   xSemaphoreTake(busMutex,portMAX_DELAY);
