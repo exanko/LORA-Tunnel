@@ -6,11 +6,12 @@
 #include "mesh_decode.h"
 #include "lora_scan.h"
 #include "run_diagnostics.h"
+#include "meshcore_discover.h"
 
 namespace tunnel {
 constexpr size_t RAW_MAX = 1024;
 constexpr uint32_t GPS_STALE_MS = 10000;
-enum class Kind : uint8_t { Wifi, Ble, Lora, Start, Stop };
+enum class Kind : uint8_t { Wifi, Ble, Lora, Start, Stop, Discover };
 enum class CaptureMode : uint8_t { Wardriver, Recon };
 struct Fix {
   bool valid = false;
@@ -47,7 +48,7 @@ struct CaptureObservation {
 struct Observation : CaptureObservation {
   // Wardriver mesh decoding and Recon classification are mutually exclusive.
   // Reuse writer-record storage instead of reserving both in every queue slot.
-  union { recon::Result detection; mesh::Result mesh_data; lora_scan::Status radio_coverage; };
+  union { recon::Result detection; mesh::Result mesh_data; lora_scan::Status radio_coverage; discover::Report discovery; };
   Observation():detection{} {}
 };
 static_assert(std::is_trivially_copyable<CaptureObservation>::value, "Ingress queue requires byte-copyable records");

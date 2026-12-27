@@ -3,6 +3,7 @@
 #include "gnss_protocol.h"
 #include "lora_scan.h"
 #include "mesh_decode.h"
+#include "meshcore_discover.h"
 namespace tunnel {
 using GnssSkyView=gnss_protocol::SkyView;
 // Coordinate-free diagnostics. Read on the main loop that calls gnssTick().
@@ -55,6 +56,17 @@ bool loraReady();
 // Main-loop snapshot; counts only time actually armed for reception, including
 // the current interval. Protocol order in arrays: Meshtastic, MeshCore.
 lora_scan::Status loraScanStatus();
+// Neighbour search during a Wardriver capture with MeshCore LoRa. The receiver
+// keeps recording before and after the short request.
+struct DiscoverStatus {
+  discover::State state=discover::State::Idle;
+  bool available=false;             // This profile, region and capture allow a search.
+  uint32_t remaining_ms=0, pause_ms=0; // Left to listen; left before the next request.
+  Fix gps{};                        // Where the request was sent.
+  discover::Report report{};        // Valid from Listening on; answers are counted by the caller.
+};
+bool scannersDiscover();
+DiscoverStatus scannersDiscoverStatus();
 // Idle only. Retune/reinitialize LoRa after a saved region without rebooting.
 bool scannersConfigureLoRa();
 // Exclusive messaging owner; capture must be stopped. A failed end leaves the
