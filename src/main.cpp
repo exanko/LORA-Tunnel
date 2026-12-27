@@ -357,7 +357,7 @@ __attribute__((noinline)) void serviceDiscoverReport() {
   if(uxQueueMessagesWaiting(captureQueue) || !loggerHasRoom())return;
   Observation line;
   line.kind=Kind::Discover;line.mode=CaptureMode::Wardriver;line.session=sessionId.load();
-  line.gps=search.gps;line.mono_ms=esp_timer_get_time()/1000;
+  line.gps=scannersDiscoverFix();line.mono_ms=esp_timer_get_time()/1000;
   new (&line.discovery) discover::Report(search.report);
   line.discovery.answers=uint8_t(answerCount);
   logObservation(line);

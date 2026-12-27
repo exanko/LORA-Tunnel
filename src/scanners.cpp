@@ -1259,7 +1259,7 @@ bool scannersMessagesEnd() {
 }
 DiscoverStatus scannersDiscoverStatus() {
   DiscoverStatus out;
-  out.state=discoverState;out.report=discoverReport;out.gps=discoverFix;
+  out.state=discoverState;out.report=discoverReport;
 #if defined(LORA_TUNNEL_CARDPUTER_ADV) // The only board with a known, unamplified output.
   out.available=capturing.load() && captureMode.load()==CaptureMode::Wardriver && sourceActive(SOURCE_LORA) &&
       radioOK && radioListening && radioStatus.active.protocol==2 &&
@@ -1270,6 +1270,7 @@ DiscoverStatus scannersDiscoverStatus() {
   if(discoverSentOnce && elapsed<discover::PAUSE_MS)out.pause_ms=discover::PAUSE_MS-elapsed;
   return out;
 }
+Fix scannersDiscoverFix() { return discoverFix; }
 bool scannersDiscover() {
   const auto status=scannersDiscoverStatus();
   if(!status.available || status.pause_ms || discover::active(discoverState))return false;

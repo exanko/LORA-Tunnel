@@ -45,7 +45,7 @@ std::atomic<bool> capturing{true};std::atomic<CaptureMode> captureMode{CaptureMo
 std::vector<CaptureObservation> received;
 void submit(CaptureObservation& e){received.push_back(e);}
 Fix currentFix(){Fix f;f.valid=true;f.lat=50;return f;}
-struct DiscoverStatus {discover::State state;bool available=false;std::uint32_t remaining_ms=0,pause_ms=0;Fix gps{};discover::Report report{};};
+struct DiscoverStatus {discover::State state;bool available=false;std::uint32_t remaining_ms=0,pause_ms=0;discover::Report report{};};
 namespace {
 FakeRadio radio;
 struct {bool lna=false;std::uint32_t lora_dwell_ms=30000;char region[12]="EU_868";} config;
@@ -89,7 +89,7 @@ int main(){
   expect(chatBudgetArmed&&chatBudgetDuration==1310,"airtime is charged to the 10 % duty budget");
   radioIRQ=true;radio.flags=RADIOLIB_SX126X_IRQ_TX_DONE;tick(131);
   expect(discoverState==S::Listening&&radioListening&&hw::frontend&&!radio.reads,"receiver returns immediately after sending");
-  expect(scannersDiscoverStatus().gps.lat==50,"position is taken when sending");
+  expect(discoverFix.lat==50,"position is taken when sending");
   nowMs+=900;radioIRQ=true;radio.flags=2;tick();expect(received.size()==1,"answers use the ordinary receive path");
   nowMs+=8000;tick();expect(discoverState==S::Listening,"listens for the full ten seconds");
   nowMs+=1200;tick();expect(discoverState==S::Done&&discoverReport.listen_ms>=10000,"search finishes");
