@@ -2,12 +2,20 @@
 
 The Cardputer radio covers 2.4 GHz only. This firmware turns an ESP32-C5 into a
 receiver for 5 GHz access points and reports them to LORA Tunnel over the Grove
-port. **Not tested on hardware yet.**
+port. Version 1.0.0 worked on hardware on 2026-12-31 (43 minutes, no link errors,
+5.05 s per pass). **Version 1.1.0 is not tested on hardware yet.**
 
 It only listens for beacons: no active scan, connection, raw transmit or
-Bluetooth. It visits 25 channels for 120 ms each, about three seconds per pass,
-and reports each channel at once, so a position is at most a fraction of a
-second old.
+Bluetooth. It stays 120 ms on each of 25 channels, a little longer than the usual
+beacon interval, and reports each channel at once, so a position is at most a
+fraction of a second old.
+
+Version 1.1.0 receives continuously instead of requesting a scan per channel,
+which cost about 80 ms extra each time. After every third channel it adds a visit
+to a channel where access points were heard recently. Expected: 3.1 to 4.2 s per
+pass, busy channels about every 2 to 3 s when there are few of them. If continuous
+reception hears nothing, it tries ordinary passive scans and keeps them if they
+do. `info` on the USB port shows the method in use and the last pass time.
 
 | Grove (Cardputer) | XIAO ESP32-C5 |
 |---|---|

@@ -2,7 +2,7 @@ name: ESP32-C5 5 GHz receiver
 
 on:
   push:
-    paths: ['c5-scanner/**', 'include/c5_link.h', '.github/workflows/c5-scanner.yml']
+    paths: ['c5-scanner/**', 'tests/c5_host/**', 'tools/check_c5_scanner.py', 'include/c5_link.h', '.github/workflows/c5-scanner.yml']
   workflow_dispatch:
 
 permissions:
@@ -20,6 +20,8 @@ jobs:
         run: |
           if grep -nE 'SCAN_TYPE_ACTIVE|80211_tx|esp_wifi_connect|esp_now|WiFi\.begin|WIFI_MODE_AP|softAP' -r c5-scanner/src; then exit 1; fi
           grep -q 'WIFI_SCAN_TYPE_PASSIVE' c5-scanner/src/main.cpp
+      - name: Beacon reader and channel order
+        run: python tools/check_c5_scanner.py
       - run: python -m pip install platformio==6.2.0 esptool==5.1.0
       - name: Build
         run: python -m platformio run -d c5-scanner
