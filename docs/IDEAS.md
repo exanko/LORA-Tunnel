@@ -14,6 +14,15 @@ s 5 GHz přijímačem 1.1.0. Firmware XIAO ESP32-C5 se kvůli nim nemění.
   jen 50 µs a `KeyEventMapper` je nefiltruje vůbec. Doplnit filtr zákmitů 20 až
   30 ms pro všechny klávesy a po startu nebo zastavení záznamu ignorovat další
   přepnutí asi 500 ms. Zatím nebyl pozorován žádný chybný stisk, jde o prevenci.
+- [ ] **Šum LoRa pásma do hlavního logu.** Dnes je jen v `/diag` (`rssi_min`,
+  `rssi_max`), který se na mapu nenahrává. Přidat krátký řádek asi jednou za 10 s
+  s polohou, frekvencí a úrovní šumu, jen když LoRa poslouchá. Na mapě odliší slabý
+  opakovač od zarušeného místa (nápad N15 v `docs/map_backlog.md` mapperu). Stávající
+  pole neměnit; název a podobu nového řádku předem dohodnout s mapovým vláknem.
+  Zvýšený šum může pocházet i z Cardputeru, viz reset přijímače níže.
+
+**Rozhodnuto nedělat:** jména opakovačů se v Cardputeru nepárují s klíči ani se na
+ně nevysílají dotazy. Klíče a jména z advertů spojuje až mapa. Cílem je sběr.
 
 ## Automatický reset LoRa přijímače při zvýšeném šumu
 
