@@ -39,6 +39,8 @@ jobs:
         run: python tools/check_capture_memory.py
       - name: Actual LoRa profile switching with offline radio fixtures
         run: python tools/check_lora_hopping.py
+      - name: Exercise the MeshCore neighbour search
+        run: python tools/check_discover.py
       - name: Configuration scratch lifetime and allocation failures
         run: python tools/check_config_memory.py
       - name: Complete logger evidence within the Cardputer JSON arena

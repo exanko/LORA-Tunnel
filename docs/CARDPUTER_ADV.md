@@ -37,6 +37,7 @@ The physical keyboard replaces the Heltec touchscreen:
 | Navigation | Fn arrows or bare `;` up, `.` down, `,` left, `/` right; Enter selects; Esc/backtick goes back |
 | Home | W Wardriver, R Recon, S Settings |
 | Wardriver / Recon | Space starts/stops; S Settings; Esc Home (capture continues) |
+| Wardriver, recording MeshCore | N asks nearby repeaters to answer (transmits once, 22 dBm, EU_868 only; again after 30 s) |
 | Wardriver | Left/right (also `<` / `>`) changes radio tab; C Messages |
 | Recon | Left/right category; up/down match; Enter evidence; M sound |
 | Credentials | Type using Shift/Fn as needed; Backspace deletes; Enter saves; Esc cancels; secrets are masked |

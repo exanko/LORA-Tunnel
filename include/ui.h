@@ -5,9 +5,16 @@
 #include "messaging_ui.h"
 #include "capture_sources.h"
 #include "c5_module.h"
+#include "meshcore_discover.h"
 
 namespace ui {
+struct Neighbour { char name[21]{}; int16_t rssi=0; int8_t snr_x4=0; }; // Their signal here; ours there.
 struct Model {
+  tunnel::discover::State discover_state=tunnel::discover::State::Idle;
+  bool discover_available=false;
+  uint8_t discover_count=0, discover_shown=0;
+  uint16_t discover_left_s=0, discover_pause_s=0;
+  Neighbour neighbours[tunnel::discover::MAX_SHOWN];
   tunnel::messaging::View messages{};
   bool messages_transitioning=false, saving=false;
   // Status icons: valid sentences without a fix; SD mounted but records lost.
@@ -44,7 +51,7 @@ struct Model {
 enum class Action { ToggleSession, ToggleMode, SaveCredential, RetryStorage, ToggleAlerts, SaveRegion, Shutdown, ToggleAutoUpload, UploadNow, CancelUpload, SaveLoRaMode,
   SaveMeshtasticPreset, SaveMeshtasticSlot, SaveMeshCoreProfile, SaveLoRaDwell, SavePublicDecode,
   StartMessages, StopMessages, ToggleMessageTx, SendMessage, AnnounceIdentity,
-  TrustContact, ForgetContact, SaveMessagingSetting, StopCapture, PreviewTone, SaveAutostart, SaveCapture };
+  TrustContact, ForgetContact, SaveMessagingSetting, StopCapture, PreviewTone, SaveAutostart, SaveCapture, DiscoverNodes };
 // Messaging fields: StartMessages=1 Meshtastic/2 MeshCore; ToggleMessageTx=0/1;
 // SendMessage=-1 channel or 0..7 contact, at most 120 text bytes. Trust/Forget
 // include the displayed 64-hex public key so the handler can reject a stale slot.

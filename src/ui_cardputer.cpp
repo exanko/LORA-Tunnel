@@ -28,11 +28,12 @@ constexpr size_t LINE=38; // Font0 characters between the margins
 // Key glyphs drawn as pixels, so they do not depend on font control codes.
 #define KEY_LEFT_RIGHT "\x11\x10"
 #define KEY_UP_DOWN "\x1e\x1f"
+#define KEY_SPACE "\x1c"
 constexpr const char* fields[]={"WiGLE API name","WiGLE API token","WDGWars token",
   "Home Wi-Fi SSID","Home Wi-Fi password","Wardrift API token"};
 constexpr const char* categories[]={"ALL","ALPR","FLOCK","BODYCAM","IBEACON","RING",
   "CAMERAS","DRONES","FIND MY","TRACKERS","GLASSES","ACOUSTIC","SERIAL","RADIO TOOLS","CUSTOM"};
-enum class Page { Home, Drive, Recon, Detail, Settings, Credentials, Edit, Regions, Power, Uploads, MeshSettings, MeshChoice, Messages, AlertSounds, Capture };
+enum class Page { Home, Drive, Recon, Detail, Settings, Credentials, Edit, Regions, Power, Uploads, MeshSettings, MeshChoice, Messages, AlertSounds, Capture, Neighbours };
 ui::messages::State messageState;
 bool messageEditor=false;
 Page page=Page::Home, settingsParent=Page::Home;
@@ -123,6 +124,8 @@ int keyGlyph(char code,int x,int y,uint16_t color) {
   static constexpr uint16_t right[]={0x10,0x18,0x1c,0x1e,0x1c,0x18,0x10};
   static constexpr uint16_t up[]={0x00,0x04,0x04,0x0e,0x0e,0x1f,0x00};
   static constexpr uint16_t down[]={0x00,0x1f,0x0e,0x0e,0x04,0x04,0x00};
+  static constexpr uint16_t space[]={0x00,0x00,0x00,0x81,0x81,0xff,0x00};
+  if(code==0x1c) {bitmap(x,y,space,7,8,color);return x+9;}
   bitmap(x,y,code==0x11?left:code==0x10?right:code==0x1e?up:down,7,5,color);
   return x+6;
 }
@@ -225,6 +228,7 @@ void back(const ui::Model& m) {
   }
   if(page==Page::Settings) { show(settingsParent); return; }
   if(page==Page::Detail) { show(Page::Recon); return; }
+  if(page==Page::Neighbours) { show(Page::Drive); return; }
   show(Page::Home);
 }
 unsigned menuCount(const ui::Model& m) {
@@ -478,8 +482,34 @@ void drawDrive(const ui::Model& m) {
   else noticeLine(m.notice,m.messages.active?"Chat is running; Space stops it":m.saving?"Saving session to SD":
              m.running?still?"Recording to SD / Static mode":"Recording to SD":
              still?"Not recording; P switches to Drive":"Not recording; P switches to Static",m.running?GREEN:MUTED);
-  footer(m.messages.active||m.running?"Space Stop  " KEY_LEFT_RIGHT " Tabs  C Chat  S Setup":
-                                      "Space Start  " KEY_LEFT_RIGHT " Tabs  P Mode  S Setup");
+  footer(m.running&&m.discover_available&&!m.messages.active?KEY_SPACE " Stop  " KEY_LEFT_RIGHT " Tabs  N Neighbors  S Setup":
+         m.messages.active||m.running?KEY_SPACE " Stop  " KEY_LEFT_RIGHT " Tabs  C Chat  S Setup":
+                                      KEY_SPACE " Start  " KEY_LEFT_RIGHT " Tabs  P Mode  S Setup");
+}
+void drawNeighbours(const ui::Model& m) {
+  using tunnel::discover::State;
+  const State state=m.discover_state;
+  char text[80];
+  header("NEIGHBORS");
+  const bool done=state==State::Done;
+  if(state==State::Waiting || state==State::Checking)snprintf(text,sizeof(text),"Waiting for a quiet channel...");
+  else if(state==State::Sending)snprintf(text,sizeof(text),"Asking repeaters in range...");
+  else if(state==State::Listening)snprintf(text,sizeof(text),"Listening %u s / %u answered",m.discover_left_s,m.discover_count);
+  else if(done && m.discover_count)snprintf(text,sizeof(text),"Finished / %u answered",m.discover_count);
+  else snprintf(text,sizeof(text),"%s",done?"No repeater answered":state==State::Failed?"Not sent, channel busy or stopped":"Not started");
+  label(text,4,INFO_Y,state==State::Failed||(done&&!m.discover_count)?AMBER:CYAN);
+  for(unsigned i=0;i<m.discover_shown;++i) {
+    const auto& node=m.neighbours[i];const int y=LIST_Y+1+int(i)*10;
+    label(node.name,4,y,WHITE,20);
+    snprintf(text,sizeof(text),"%ddBm",int(node.rssi));labelRight(text,172,y,CYAN,8);
+    snprintf(text,sizeof(text),"%.1fdB",node.snr_x4/4.0);labelRight(text,234,y,GREEN,8);
+  }
+  if(m.discover_shown) {labelRight("I hear",172,102,MUTED,8);labelRight("Hears me",234,102,MUTED,8);}
+  else if(done)label("Silence does not prove no coverage.",4,LIST_Y+4,MUTED);
+  if(m.discover_pause_s && !tunnel::discover::active(state))snprintf(text,sizeof(text),"Next search in %u s",m.discover_pause_s);
+  else snprintf(text,sizeof(text),"%s",tunnel::discover::active(state)?"Recording continues":m.discover_available?"N searches again":"Start recording to search");
+  noticeLine(m.notice,text);
+  footer("N Search  Esc Back");
 }
 void drawRecon(const ui::Model& m) {
   char text[80];
@@ -500,8 +530,8 @@ void drawRecon(const ui::Model& m) {
   } else {label("No matches in recent window",4,47,MUTED); label("A match is evidence, not identity.",4,59,MUTED);}
   noticeLine(m.notice,count?"Enter shows the evidence":m.saving?"Saving session to SD":
              m.running?"Recording to SD":"Not recording; Space starts",m.running&&!count?GREEN:MUTED);
-  footer(m.messages.active||m.running?"Space Stop  " KEY_LEFT_RIGHT " Filter  M Mute  S Setup":
-                                      "Space Start  " KEY_LEFT_RIGHT " Filter  M Mute  S Setup");
+  footer(m.messages.active||m.running?KEY_SPACE " Stop  " KEY_LEFT_RIGHT " Filter  M Mute  S Setup":
+                                      KEY_SPACE " Start  " KEY_LEFT_RIGHT " Filter  M Mute  S Setup");
 }
 void render(const ui::Model& m) {
   char text[80];
@@ -523,6 +553,8 @@ void render(const ui::Model& m) {
     footer("W Drive  R Recon  S Setup  C Chat");
   } else if(page==Page::Drive) {
     drawDrive(m);
+  } else if(page==Page::Neighbours) {
+    drawNeighbours(m);
   } else if(page==Page::Recon) {
     drawRecon(m);
   } else if(page==Page::Detail) {
@@ -725,6 +757,11 @@ void keyboard(const input::KeyEvent& event,const Model& model) {
     else if((page==Page::Home || page==Page::Drive) && (c=='c'||c=='C')) {ui::messages::open(messageState,model);show(Page::Messages);return;}
     else if((page==Page::Home || page==Page::Drive || page==Page::Recon) && (c=='s'||c=='S')) {openSettings();return;}
     else if(page==Page::Drive && !model.running && !model.messages.active && (c=='p'||c=='P')) {switchCaptureMode(model);dirty=true;return;}
+    else if((page==Page::Drive || page==Page::Neighbours) && model.running && model.discover_available && (c=='n'||c=='N')) {
+      // During the pause this only shows the previous answers again.
+      if(!model.discover_pause_s && !tunnel::discover::active(model.discover_state))emit(Action::DiscoverNodes);
+      show(Page::Neighbours);return;
+    }
     else if((page==Page::Drive || page==Page::Recon) && c==' ') {
       if(model.recon==(page==Page::Recon))emit(model.messages.active?Action::StopMessages:Action::ToggleSession);dirty=true;return;
     } else if(page==Page::Recon && (c=='m'||c=='M')) {emit(Action::ToggleAlerts,model.recon_alerts?0:1);dirty=true;return;}

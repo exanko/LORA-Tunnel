@@ -213,6 +213,14 @@ void serialize(const Observation& event) {
       scan["switches"]=coverage.switches;scan["hop_deferrals"]=coverage.hop_deferrals;
       scan["hop_timeouts"]=coverage.hop_timeouts;scan["hop_interruptions"]=coverage.hop_interruptions;
     }
+  } else if (event.kind==Kind::Discover) {
+    record["type"]="mesh_discover";
+    const auto& report=event.discovery;
+    auto search=record.createNestedObject("mesh_discover");
+    char tag[9]; snprintf(tag,sizeof(tag),"%08lx",(unsigned long)report.tag); search["tag"]=tag;
+    search["sent_monotonic_ms"]=report.sent_mono_ms; search["listen_ms"]=report.listen_ms;
+    search["frequency_mhz"]=report.frequency_mhz; search["tx_power_dbm"]=report.power_dbm;
+    search["answers"]=report.answers;
   } else if (event.kind==Kind::Wifi) {
     record["type"]="wifi";
     auto wifi=record.createNestedObject("wifi");
@@ -294,6 +302,16 @@ void serialize(const Observation& event) {
       payload["packet_type"]=decoded.packet_type;
       payload["path_count"]=decoded.path_count;payload["path_hash_bytes"]=decoded.path_hash_size;
       if(decoded.has_node) {char publicKey[65];hex(decoded.public_key,32,publicKey);payload["public_key_hex"]=publicKey;}
+      discover::Reply reply;
+      if(discover::parse(event.raw,loraLength,reply)) {
+        auto found=payload.createNestedObject("discover");
+        char tag[9]; snprintf(tag,sizeof(tag),"%08lx",(unsigned long)reply.tag);
+        found["kind"]=reply.response?"response":"request"; found["tag"]=tag;
+        if(reply.response) {
+          char key[65]; hex(reply.key,reply.key_length,key);
+          found["role"]=reply.role; found["request_snr"]=reply.snr_x4/4.0f; found["key_hex"]=key;
+        }
+      }
     }
     if(decoded.has_node) {
       if(decoded.name[0])payload["name"]=decoded.name;

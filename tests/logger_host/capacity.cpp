@@ -66,6 +66,17 @@ else {
 if(type==4 && parsed["lora_coverage"]["meshcore_listen_ms"].as<unsigned>()!=31000)return 11;
 std::cout<<"kind="<<type<<" target_document_bytes="<<projected<<" serialized_bytes="<<used<<"\n";
 }
+{ // A neighbour search: one line for the request, details on each answer.
+  Observation search;search.kind=Kind::Discover;new (&search.discovery) discover::Report{};
+  search.discovery.tag=0x00abcdef;search.discovery.listen_ms=10000;search.discovery.power_dbm=22;search.discovery.answers=3;
+  serialize(search);
+  if(record["type"]!="mesh_discover"||record["mesh_discover"]["tag"]!="00abcdef"||record["mesh_discover"]["answers"]!=3||record["mesh_discover"]["tx_power_dbm"]!=22){std::cerr<<"FAIL: search line\n";return 1;}
+  Observation answer;answer.kind=Kind::Lora;new (&answer.mesh_data) mesh::Result{};answer.mesh_data.protocol=mesh::Protocol::MeshCore;answer.radio.protocol=2;
+  answer.length=40;answer.raw[0]=0x2e;answer.raw[2]=0x92;answer.raw[3]=uint8_t(-15);answer.raw[4]=0xef;answer.raw[5]=0xcd;answer.raw[6]=0xab;std::memset(answer.raw+8,0x5c,32);
+  serialize(answer);const auto found=record["lora"]["decoded"]["discover"];
+  if(found["kind"]!="response"||found["tag"]!="00abcdef"||found["request_snr"].as<float>()!=-3.75f||std::strlen(found["key_hex"].as<const char*>())!=64||record["lora"]["decoded"].containsKey("public_key_hex")){std::cerr<<"FAIL: answer\n";return 1;}
+  ++checks;
+}
 { // The map relies on all three sources always being present as booleans.
   for(unsigned mode=0;mode<CAPTURE_MODES;++mode)for(unsigned sources=1;sources<=SOURCE_ALL;++sources) {
     config.capture=CaptureSetup{};config.capture.mode=uint8_t(mode);config.capture.sources[mode]=uint8_t(sources);

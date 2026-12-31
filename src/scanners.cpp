@@ -309,6 +309,11 @@ void serviceRadioTransition() {
   if(!ok) { ++counters.radio_errors; radioOK=false; }
   if(!ok || !receive) hw::setLoRaFrontend(false);
 }
+discover::State discoverState=discover::State::Idle;
+discover::Report discoverReport{};
+Fix discoverFix;
+uint32_t discoverAskedAt=0,discoverRetryAt=0,discoverActivityAt=0,discoverDeadline=0,discoverSentAt=0;
+bool discoverSentOnce=false;
 RepeatFilter<64> bleRepeats; // NimBLE callback task only.
 class BleCallbacks final: public NimBLEScanCallbacks {
   void onResult(const NimBLEAdvertisedDevice* device) override {
@@ -600,6 +605,82 @@ void serviceLoRa() {
   RadioBusLock lock(0);
   if(!lock.held || !radioIRQ.exchange(false)) return;
   readLoRaPacketLocked(true);
+}
+bool discoverReceiveLocked() {
+  radioIRQ=false;stopRadioListen();
+  bool ok=radio.standby()==RADIOLIB_ERR_NONE;
+  if(ok) {hw::setLoRaFrontend(true,config.lna);ok=hw::loraFrontendPresent() && armRadioReceive()==RADIOLIB_ERR_NONE;}
+  if(!ok) {radioOK=false;++counters.radio_errors;hw::setLoRaFrontend(false);discoverState=discover::State::Failed;}
+  return ok;
+}
+void serviceDiscover() {
+  using State=discover::State;
+  const uint32_t now=millis();
+  if(discoverState==State::Listening) {
+    discoverReport.listen_ms=now-discoverSentAt;
+    // A complete last packet is read before the search is closed.
+    if(discoverReport.listen_ms>=discover::LISTEN_MS && !radioIRQ.load())discoverState=State::Done;
+    return;
+  }
+  if(!discover::busy(discoverState))return;
+  if(!radioOK || radioPending!=RadioTransition::None) {discoverState=State::Failed;return;}
+  RadioBusLock lock(0);
+  if(!lock.held)return;
+  const uint32_t irq=radio.getIrqFlags();
+  if(discoverState==State::Waiting) {
+    if(now-discoverAskedAt>=discover::WAIT_LIMIT_MS) {discoverState=State::Failed;return;}
+    if(radioIRQ.load() || (irq&RADIOLIB_SX126X_IRQ_RX_DONE)) {radioIRQ=true;return;} // serviceLoRa reads it.
+    if(irq&(RADIOLIB_SX126X_IRQ_PREAMBLE_DETECTED|RADIOLIB_SX126X_IRQ_HEADER_VALID)) {
+      // Let a packet finish. A false preamble stays latched, so do not wait forever.
+      if(!discoverActivityAt)discoverActivityAt=now|1U;
+      if(now-discoverActivityAt<(maximumPacketMs-2000)/2)return;
+    } else discoverActivityAt=0;
+    if(int32_t(now-discoverRetryAt)<0 || chatBudgetArmed)return;
+    stopRadioListen();
+    if(radio.standby()!=RADIOLIB_ERR_NONE) {discoverReceiveLocked();discoverState=State::Failed;return;}
+    if(radio.getIrqFlags()&RADIOLIB_SX126X_IRQ_RX_DONE) {radioIRQ=false;readLoRaPacketLocked(true);return;}
+    radioIRQ=false;discoverActivityAt=0;
+    if(radio.startChannelScan()==RADIOLIB_ERR_NONE) {discoverState=State::Checking;discoverDeadline=now+1000;}
+    else {discoverReceiveLocked();discoverState=State::Failed;}
+  } else if(discoverState==State::Checking) {
+    const bool complete=irq&RADIOLIB_SX126X_IRQ_CAD_DONE;
+    if(!complete && int32_t(now-discoverDeadline)<0)return;
+    if(!complete || radio.getChannelScanResult()!=RADIOLIB_CHANNEL_FREE) {
+      if(discoverReceiveLocked()) {discoverState=State::Waiting;discoverRetryAt=now+250+esp_random()%1000;}
+      return;
+    }
+    uint8_t frame[discover::FRAME_BYTES];
+    discover::request(discoverReport.tag,frame);
+    const uint32_t airtime=uint32_t((uint64_t(radio.getTimeOnAir(sizeof(frame)))+999)/1000);
+    const unsigned duty=messaging::dutyPercent(config.region);
+    radioIRQ=false;
+    // The driver's default 60 mA limit would cut the power amplifier short.
+    if(airtime && duty && radio.setCurrentLimit(140)==RADIOLIB_ERR_NONE &&
+       radio.setOutputPower(discoverReport.power_dbm)==RADIOLIB_ERR_NONE &&
+       radio.startTransmit(frame,sizeof(frame))==RADIOLIB_ERR_NONE) {
+      discoverState=State::Sending;discoverDeadline=now+airtime*2+1000;
+      discoverSentAt=now;discoverSentOnce=true;
+      chatBudgetAt=now;chatBudgetDuration=messaging::airtimeSpacing(airtime,duty);chatBudgetArmed=true;
+    } else {discoverReceiveLocked();discoverState=State::Failed;}
+  } else { // Sending
+    const bool complete=irq&RADIOLIB_SX126X_IRQ_TX_DONE;
+    if(!complete && int32_t(now-discoverDeadline)<0)return;
+    const bool sent=radio.finishTransmit()==RADIOLIB_ERR_NONE && complete;
+    if(!discoverReceiveLocked())return;
+    discoverSentAt=now;
+    discoverReport.sent_mono_ms=esp_timer_get_time()/1000;discoverFix=currentFix();
+    discoverState=sent?State::Listening:State::Failed;
+  }
+}
+void abortDiscover() {
+  // Capture is stopping: keep what was collected and never leave a request on air.
+  if(discoverState==discover::State::Sending) {
+    RadioBusLock lock;
+    if(lock.held)radio.finishTransmit();
+  }
+  if(discoverState==discover::State::Listening) {
+    discoverReport.listen_ms=millis()-discoverSentAt;discoverState=discover::State::Done;
+  } else if(discover::busy(discoverState))discoverState=discover::State::Failed;
 }
 void sampleRadioNoise() {
   static uint32_t sampledAt=0;
@@ -1033,6 +1114,7 @@ void scannersStart() {
 }
 void scannersStop() {
   if(quietFinished) return;
+  abortDiscover();
   stopRadioListen();
   radioIRQ=false;
   hw::setLoRaFrontend(false);
@@ -1099,7 +1181,12 @@ void scannersTick() {
   serviceRadioTransition();
   if(quietLatched.load(std::memory_order_relaxed) || !capturing.load()) return;
   if(captureMode.load(std::memory_order_relaxed)==CaptureMode::Wardriver) {
-    serviceLoRa();serviceRadioHop();sampleRadioNoise();
+    serviceDiscover();
+    // Channel check and sending raise the same interrupt as a received packet.
+    if(discoverState!=discover::State::Checking && discoverState!=discover::State::Sending) {
+      serviceLoRa();sampleRadioNoise();
+    }
+    if(!discover::active(discoverState))serviceRadioHop();
   }
   if(phase==Phase::Wifi && wifiDone.exchange(false)) {
     collectWifi(); phase=Phase::WifiResults;
@@ -1182,6 +1269,31 @@ bool scannersMessagesEnd() {
     stopRadioListen();radioIRQ=false;chatFrame=nullptr;chatFrameLength=0;chatPhase=ChatPhase::Off;hw::setLoRaFrontend(false);
   }
   return scannersConfigureLoRa();
+}
+DiscoverStatus scannersDiscoverStatus() {
+  DiscoverStatus out;
+  out.state=discoverState;out.report=discoverReport;
+#if defined(LORA_TUNNEL_CARDPUTER_ADV) // The only board with a known, unamplified output.
+  out.available=capturing.load() && captureMode.load()==CaptureMode::Wardriver && sourceActive(SOURCE_LORA) &&
+      radioOK && radioListening && radioStatus.active.protocol==2 &&
+      discover::powerDbm(config.region,radioStatus.active.frequency_mhz,radioStatus.active.bandwidth_khz);
+#endif
+  const uint32_t elapsed=millis()-discoverSentAt;
+  if(discoverState==discover::State::Listening && elapsed<discover::LISTEN_MS)out.remaining_ms=discover::LISTEN_MS-elapsed;
+  if(discoverSentOnce && elapsed<discover::PAUSE_MS)out.pause_ms=discover::PAUSE_MS-elapsed;
+  return out;
+}
+Fix scannersDiscoverFix() { return discoverFix; }
+bool scannersDiscover() {
+  const auto status=scannersDiscoverStatus();
+  if(!status.available || status.pause_ms || discover::active(discoverState))return false;
+  discoverReport=discover::Report{};
+  discoverReport.tag=esp_random();if(!discoverReport.tag)discoverReport.tag=1;
+  discoverReport.frequency_mhz=radioStatus.active.frequency_mhz;
+  discoverReport.power_dbm=int8_t(discover::powerDbm(config.region,radioStatus.active.frequency_mhz,radioStatus.active.bandwidth_khz));
+  discoverAskedAt=discoverRetryAt=millis();discoverActivityAt=0;
+  discoverState=discover::State::Waiting;
+  return true;
 }
 bool loraReady() { return radioOK && hw::loraFrontendPresent(); }
 lora_scan::Status loraScanStatus() {

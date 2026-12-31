@@ -56,6 +56,12 @@ const char* publicChatPreset="";
 int activeChatSettings(){return config.messages;}
 bool scannersMessagesBegin(mesh::Protocol,const char*){return radioStartOk;}
 bool scannersConfigureLoRa(){return true;}
+struct {bool available=true;} discoverStatus;
+bool discoverPending=false,discoverOk=true;unsigned discoverStarts=0,answerCount=0,discoverReports=0;
+bool scannersDiscover(){if(!discoverOk||!discoverStatus.available)return false;++discoverStarts;return true;}
+auto scannersDiscoverStatus(){return discoverStatus;}
+bool discoverReportPending(){return discoverPending;}
+void serviceDiscoverReport(){++discoverReports;}
 bool regionHardwareCompatible(){return true;}
 const char* defaultMessageChannel(){return "LongTurbo";}
 void uploaderConfigChanged(){}
@@ -243,5 +249,10 @@ int main(){
   const auto marked=stopMarkers;captureWaiting=3;requestSession();completeStopForTest();
   expect(stopping&&stopMarkers==marked,"stop marker waits for records still queued for the writer");
   captureWaiting=0;completeStopForTest();expect(!stopping&&stopMarkers==marked+1,"stop completes once the queue is empty");
+  answerCount=5;execute(ui::Action::DiscoverNodes);expect(discoverStarts==1&&!answerCount,"a new neighbour search clears old answers");
+  answerCount=5;discoverPending=true;execute(ui::Action::DiscoverNodes);expect(discoverStarts==1&&answerCount==5,"answers survive until their search is logged");
+  requestSession();requestSession();const auto unlogged=stopMarkers;completeStopForTest();expect(stopping&&stopMarkers==unlogged,"session end waits for the search line");
+  discoverPending=false;completeStopForTest();expect(!stopping&&stopMarkers==unlogged+1,"then the session closes");
+  discoverStatus.available=false;execute(ui::Action::DiscoverNodes);expect(discoverStarts==1&&notice("Search needs MeshCore recording"),"unavailable search explains itself");
   std::cout<<"Main action host: "<<checks<<" checks passed; real action queue, messaging feedback and storage-failure capture stop verified.\n";
 }

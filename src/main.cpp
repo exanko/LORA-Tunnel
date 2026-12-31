@@ -57,6 +57,10 @@ uint32_t dropsBase=0,errorsBase=0; // Totals when the shown session started.
 uint32_t sessionAt=0; // Counts for the Wardriver status line, current session only.
 DistinctCounter<16384> sessionNetworks;
 DistinctCounter<4096> sessionNodes;
+struct Answer { uint8_t key[8]; int16_t rssi; int8_t snr_x4; }; // Neighbour search, strongest first.
+Answer answers[16];
+unsigned answerCount=0;
+uint32_t discoverLoggedTag=0;
 alerts::Scheduler alertPlayer(hw::alertTone);
 bool previewingTone=false;
 alerts::AlertHistory alertHistory;
@@ -215,6 +219,17 @@ void serviceAlerts() {
   alertPlayer.setEnabled((previewingTone || reconSound) && hw::alertAudioReady() && !shutdownPending && !quietActive);
   alertPlayer.tick(millis());
 }
+void collectAnswer(const Observation& event) {
+  discover::Reply reply;
+  if(event.radio.protocol!=2 || !discover::parse(event.raw,event.length,reply) || !reply.response || reply.role!=discover::ROLE_REPEATER)return;
+  const auto search=scannersDiscoverStatus();
+  if((search.state!=discover::State::Listening && search.state!=discover::State::Done) || reply.tag!=search.report.tag)return;
+  for(unsigned i=0;i<answerCount;++i)if(!memcmp(answers[i].key,reply.key,8))return;
+  if(answerCount==sizeof(answers)/sizeof(answers[0]))return;
+  unsigned at=answerCount++;
+  for(;at && answers[at-1].rssi<event.rssi;--at)answers[at]=answers[at-1];
+  memcpy(answers[at].key,reply.key,8);answers[at].rssi=event.rssi;answers[at].snr_x4=reply.snr_x4;
+}
 void consume(Observation& event) {
   if(event.session!=sessionId.load()) return;
   const unsigned type=unsigned(event.kind);
@@ -230,6 +245,7 @@ void consume(Observation& event) {
     else if(event.radio.protocol==2)
       mesh::decodeMeshCore(event.raw,event.length,mesh::platformCrypto(),event.mesh_data,
                            config.meshcore_keys,config.meshcore_key_count,config.decode_public);
+    collectAnswer(event);
     if(event.mesh_data.status==mesh::Status::Decoded && event.mesh_data.authentication!=mesh::Authentication::Failed)++meshDecoded; else ++meshUnknown;
     if(event.mesh_data.protocol==mesh::Protocol::MeshCore && event.mesh_data.has_node && event.mesh_data.authentication!=mesh::Authentication::Failed)
       sessionNodes.add(fnv1a(event.mesh_data.public_key,32));
@@ -334,6 +350,23 @@ __attribute__((noinline)) bool logSessionMarker(Kind kind,CaptureMode mode,uint3
   marker.gps=currentFix(); marker.mono_ms=esp_timer_get_time()/1000;
   if(kind==Kind::Stop)new (&marker.radio_coverage) lora_scan::Status(loraScanStatus());
   return logObservation(marker);
+}
+// One line per search, after its answers. A search nobody answered is recorded too.
+__attribute__((noinline)) void serviceDiscoverReport() {
+  const auto search=scannersDiscoverStatus();
+  if(search.state!=discover::State::Done || search.report.tag==discoverLoggedTag)return;
+  if(uxQueueMessagesWaiting(captureQueue) || !loggerHasRoom())return;
+  Observation line;
+  line.kind=Kind::Discover;line.mode=CaptureMode::Wardriver;line.session=sessionId.load();
+  line.gps=scannersDiscoverFix();line.mono_ms=esp_timer_get_time()/1000;
+  new (&line.discovery) discover::Report(search.report);
+  line.discovery.answers=uint8_t(answerCount);
+  logObservation(line);
+  discoverLoggedTag=search.report.tag;
+}
+bool discoverReportPending() {
+  const auto search=scannersDiscoverStatus();
+  return search.state==discover::State::Done && search.report.tag!=discoverLoggedTag;
 }
 uint32_t totalDrops() { return counters.ingress_drops.load()+counters.log_drops.load(); }
 uint32_t totalErrors() { return counters.storage_errors.load()+counters.radio_errors.load()+counters.malformed.load(); }
@@ -506,6 +539,11 @@ void performActions() {
       config.buzzer=action.field==1;
       if(!config.buzzer)alertPlayer.setEnabled(false);
       break;
+    case ui::Action::DiscoverNodes:
+      if(discoverReportPending()) break; // The previous search is still being written.
+      if(scannersDiscover()) {answerCount=0;model.notice[0]=0;}
+      else if(!scannersDiscoverStatus().available) strlcpy(model.notice,"Search needs MeshCore recording",sizeof(model.notice));
+      break;
     case ui::Action::SaveCapture:
       if(messageOwner!=MessageOwner::Off || capturing || stopping || !loggerIdle() || uploaderBusy()) strlcpy(model.notice,"Stop capture/Messages before change",sizeof(model.notice));
       else if(!unpackCapture(action.field).valid()) strlcpy(model.notice,"Keep at least one source on",sizeof(model.notice));
@@ -629,6 +667,21 @@ void refreshModel() {
   model.nmea_chars=gnssCharacters();
   model.capture=config.capture;model.wifi5=c5State();strlcpy(model.wifi5_version,c5Version(),sizeof(model.wifi5_version));
   if(capturing.load())model.elapsed_s=(millis()-sessionAt)/1000;
+  const auto search=scannersDiscoverStatus();
+  model.discover_state=search.state;
+  model.discover_available=search.available || discover::active(search.state);
+  model.discover_left_s=uint16_t((search.remaining_ms+999)/1000);model.discover_pause_s=uint16_t((search.pause_ms+999)/1000);
+  model.discover_count=uint8_t(answerCount);
+  model.discover_shown=uint8_t(answerCount<discover::MAX_SHOWN?answerCount:discover::MAX_SHOWN);
+  for(unsigned i=0;i<model.discover_shown;++i) {
+    const auto& answer=answers[i];auto& out=model.neighbours[i];
+    out.rssi=answer.rssi;out.snr_x4=answer.snr_x4;
+    snprintf(out.name,sizeof(out.name),"%02x%02x%02x%02x",answer.key[0],answer.key[1],answer.key[2],answer.key[3]);
+    // An answer carries only the key; the name comes from an advert heard this session.
+    for(const auto& summary:summaries)
+      if(summary.used && summary.kind==Kind::Lora && summary.name[0] && !memcmp(summary.evidence,answer.key,8))
+        strlcpy(out.name,summary.name,sizeof(out.name));
+  }
   model.networks=sessionNetworks.count();model.nodes=sessionNodes.count();
   model.autostart=config.autostart_wardriving;
   model.buttons_enabled=config.buttons_enabled; model.recon_alerts=config.buzzer;
@@ -962,7 +1015,7 @@ void loop() {
   if(loopAt && capturing.load()) diagnostics::peak(diagnostics::stats().loop_max_ms,loopNow-loopAt);
   loopAt=loopNow;
   serviceAlerts();
-  gnssTick(); serviceClock(); serviceAutostart(); serviceCaptureStorage(); scannersTick(); c5Tick(); drain(8); performActions(); serialCommands();serviceMessageOwner();
+  gnssTick(); serviceClock(); serviceAutostart(); serviceCaptureStorage(); scannersTick(); c5Tick(); drain(8); serviceDiscoverReport(); performActions(); serialCommands();serviceMessageOwner();
   serviceCaptureStorage();
   if(shutdownAfterMessages&&messageOwner==MessageOwner::Off){shutdownAfterMessages=false;callback(ui::Action::Shutdown,0,"");}
   serviceAlerts();
@@ -978,10 +1031,11 @@ void loop() {
     static bool endQueued=false;
     if(!endQueued) {
       drain();
+      serviceDiscoverReport();
       const CaptureMode mode=captureMode.load();
       const uint32_t id=sessionId.load();
       // Records still waiting for the writer belong before the marker.
-      endQueued=uxQueueMessagesWaiting(captureQueue)==0 && logSessionMarker(Kind::Stop,mode,id);
+      endQueued=uxQueueMessagesWaiting(captureQueue)==0 && !discoverReportPending() && logSessionMarker(Kind::Stop,mode,id);
     }
     if(endQueued && loggerIdle()) {
       stopping=false; endQueued=false;

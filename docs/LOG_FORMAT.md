@@ -38,7 +38,7 @@ diagnostics write closes only this file.
 | Field | Meaning |
 | --- | --- |
 | `schema` | Integer format version, currently 1. |
-| `type` | `session_start`, `session_end`, `wifi`, `ble`, or `lora`. |
+| `type` | `session_start`, `session_end`, `wifi`, `ble`, `lora`, or `mesh_discover`. |
 | `capture_mode` | `wardriver` or `recon`. Optional for older schema-1 files, whose missing mode is treated as wardriver by exporters. |
 | `session` | Eight lowercase hex digits, generated per session. Filename collisions are rejected; this is not a device identifier or globally guaranteed UUID. |
 | `seq` | Serialization sequence beginning at 1 in this session. A gap can indicate a serialization/drop condition; no gap does not prove every radio packet was received. |
@@ -128,6 +128,26 @@ nothing about which devices were present. Logs without this field recorded all.
 Wardriver BLE records are thinned: one device is written again after about 25 m
 of movement, or after a minute in place. Do not read their number as an
 advertising rate. Earlier logs contain every delivered advertisement.
+
+## MeshCore neighbour search
+
+Pressing N while MeshCore is recorded sends one zero-hop request, which is never
+forwarded, and collects direct answers from repeaters for ten seconds. This is
+the only transmission during a capture and it never happens by itself.
+
+Each answer is an ordinary `lora` record. Any discovery packet, including those
+belonging to someone else's search, also has `lora.decoded.discover`: `kind`
+(`request` or `response`) and `tag`; a response adds `role` (2 = repeater),
+`request_snr` (dB, how well that node heard the request) and `key_hex` (8 or 32
+bytes). `lora.rssi` and `lora.snr` are the opposite direction. The key is not
+signed, so it is deliberately not reported as `public_key_hex`.
+
+After the answers follows one `mesh_discover` line, also when nobody answered:
+`tag`, `sent_monotonic_ms`, `listen_ms` (shorter if the capture was stopped),
+`frequency_mhz`, `tx_power_dbm` (chip setting) and `answers` (distinct repeaters,
+at most 16). Its `gps` and `utc` belong to the moment of sending. Answers with
+the same `tag` belong to it. No answer does not prove missing coverage: a
+repeater may run old firmware, have reached its limit, or be hidden.
 
 ## BLE observation
 

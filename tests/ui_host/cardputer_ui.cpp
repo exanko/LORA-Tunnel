@@ -332,6 +332,19 @@ int main(int argc,char** argv) {
     expect(screenHas("STATIC")&&screenHas("Wi-Fi off")&&screenHas("Not recorded in this mode"),"disabled sources are visible");
     model.running=true;model.elapsed_s=36120;model.nodes=123;tab=2;capture(output,"static",model);expect(screenHas("10:02  nodes 123"),"static mode counts mesh nodes");
     const auto count=sent.size();textKey('p',model);expect(sent.size()==count,"P does nothing while recording");
+    model.discover_available=true;tab=2;capture(output,"static-neighbors",model);expect(screenHas("Neighbors"),"search key is offered while MeshCore is recorded");
+    textKey('n',model);expect(sent.back().action==ui::Action::DiscoverNodes&&page==Page::Neighbours,"N asks for neighbours");
+    model.discover_state=tunnel::discover::State::Listening;model.discover_left_s=7;model.discover_pause_s=27;
+    model.discover_count=9;model.discover_shown=7;
+    for(unsigned i=0;i<7;++i){auto& n=model.neighbours[i];std::snprintf(n.name,sizeof(n.name),i%2?"9f3a21c%u":"CZ-Example-Repeater%u",i);n.rssi=int16_t(-52-10*int(i));n.snr_x4=int8_t(46-11*int(i));}
+    capture(output,"neighbors-listening",model);expect(screenHas("Listening 7 s / 9 answered")&&screenHas("-112dBm"),"answers appear while listening");
+    const auto asked=sent.size();textKey('n',model);expect(sent.size()==asked,"no second request while one is running");
+    model.discover_state=tunnel::discover::State::Done;model.discover_left_s=0;capture(output,"neighbors-done",model);
+    textKey('n',model);expect(sent.size()==asked&&screenHas("Next search in 27 s"),"a pause protects the network");
+    model.discover_count=model.discover_shown=0;model.discover_pause_s=0;capture(output,"neighbors-none",model);expect(screenHas("No repeater answered"),"silence is reported");
+    textKey('n',model);expect(sent.size()==asked+1,"N searches again after the pause");
+    key(input::KeyCode::Back,model);expect(page==Page::Drive,"Esc returns to the recording page");
+    model.running=false;const auto idle=sent.size();textKey('n',model);expect(sent.size()==idle&&page==Page::Drive,"N does nothing while stopped");
     model=keep;show(Page::Settings);
   }
   show(Page::Settings);focus=7;key(input::KeyCode::Select,model);
@@ -347,7 +360,7 @@ int main(int argc,char** argv) {
   messagingChecks(output,model);
   // Every page/focus and long valid model string must remain within 240 x 135.
   model.shutting_down=false;memset(model.notice,'N',sizeof(model.notice)-1);memset(model.upload_status,'U',sizeof(model.upload_status)-1);
-  for(Page next:{Page::Home,Page::Drive,Page::Recon,Page::Detail,Page::Settings,Page::Credentials,Page::Edit,Page::Regions,Page::Power,Page::Uploads,Page::MeshSettings}) {
+  for(Page next:{Page::Home,Page::Drive,Page::Recon,Page::Detail,Page::Settings,Page::Credentials,Page::Edit,Page::Regions,Page::Power,Page::Uploads,Page::MeshSettings,Page::Neighbours}) {
     show(next);const unsigned count=std::max(1U,menuCount(model));
     for(unsigned item=0;item<count;++item){focus=item;dirty=true;ui::tick(model);++assertions;}
   }

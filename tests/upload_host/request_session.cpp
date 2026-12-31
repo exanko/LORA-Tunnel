@@ -60,6 +60,8 @@ void drain(){++drains;drainSilent=drainSilent&&!alertPlayer.active()&&!sounding&
 bool uploaderBusy(){return uploadBusy;}
 void uploaderCancel(){cancelled=true;}
 bool loggerIdle(){return loggerFree;}
+bool discoverReportPending(){return false;}
+void serviceDiscoverReport(){}
 bool scannersCaptureReady(){return bleReady;}
 bool gnssControlPending(){return false;}
 bool storageReady(){return storage;}
