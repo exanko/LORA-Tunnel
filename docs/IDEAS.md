@@ -1,4 +1,19 @@
-# Nápady (zatím neimplementováno)
+# Úkoly a nápady (zatím neimplementováno)
+
+## Úkoly pro další vydání (Cardputer)
+
+Schváleno uživatelem 2026-12-31. Rozsah se upřesní podle logů z první procházky
+s 5 GHz přijímačem 1.1.0. Firmware XIAO ESP32-C5 se kvůli nim nemění.
+
+- [ ] **Návrat z hledání sousedů.** Po skončení hledání (N) nechat výsledek 5 s
+  na obrazovce a pak se sám vrátit na Drive/Static. Platí i pro „nikdo
+  neodpověděl“ a „neodesláno“. Důvod: za jízdy nemá být nutné mačkat Esc.
+  Esc dál vrací hned, nové hledání (N) odpočet zruší. Vracet se jen ze stránky
+  Neighbors, ne z jiné, kam uživatel mezitím přešel.
+- [ ] **Ochrana proti dvojitému stisku.** Čip klávesnice TCA8418 filtruje zákmity
+  jen 50 µs a `KeyEventMapper` je nefiltruje vůbec. Doplnit filtr zákmitů 20 až
+  30 ms pro všechny klávesy a po startu nebo zastavení záznamu ignorovat další
+  přepnutí asi 500 ms. Zatím nebyl pozorován žádný chybný stisk, jde o prevenci.
 
 ## Automatický reset LoRa přijímače při zvýšeném šumu
 
